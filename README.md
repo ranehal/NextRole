@@ -24,7 +24,8 @@ Following **YAGNI** principles, local-first performance, zero-signup cookie pers
   - **Fetch Once (Don't Fetch Same Twice)**: Once data is fetched, the app operates completely local-first without redundant network roundtrips.
   - **Targeted JD Description Cache**: Full job descriptions are cached locally upon first read, opening instantly on subsequent views.
   - **Full State & Filter Memory**: Automatically preserves theme, custom freshness day thresholds, active tab, search queries, category filters, experience levels, selected skills, work modes, and sort directions across browser restarts.
-  - **Zero-Signup Progress**: Checkbox progress is saved in `localStorage` and mirrored to browser cookies (`job_analytics_applied`).
+  - **Strictly Browser-Cache Dependent Progress**: Checkbox progress and applied marks are strictly isolated in `localStorage` per browser/person (`job_analytics_applied_v2`). Completely eliminates 4KB cookie header limits, stops HTTP 431 errors, and guarantees private application tracking without cross-user interference.
+  - **Offline CSV Sync Engine**: Edits made directly to `jobs.csv` offline (e.g. marking applied roles, modifying fields in Excel/VS Code) automatically sync via Vite watcher to `public/jobs.csv` and `public/jobs.json`, and are merged directly into the browser's persistent cache with 1-click or auto-sync.
 - 🛡️ **Vercel Push Ready & Cyberattack-Proof**:
   - **Payload Validation & Sanitization**: Strict URL validation, boolean enforcement, and payload size bounds prevent XSS, prototype pollution, and SQL/parameter injection.
   - **Strict HTTP Security Headers**: Hardened in `vercel.json` with Content Security Policy (CSP), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security` (HSTS), and restrictive `Permissions-Policy`.
@@ -34,30 +35,41 @@ Following **YAGNI** principles, local-first performance, zero-signup cookie pers
 
 ---
 
-## 🏗️ Architecture & SOTA Stack
+## 🏗️ Architecture & SOTA Stack: Decoupled Catalog & Private Progress
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ NextRole Web Client (React 18 + Vite 6 + Tailwind CSS)                                          │
-│ • Local-First Cache (src/cache.js): Settings, Filters, Progress, Jobs                           │
-│ • Zebra Striped Rows & Colorised Company Badges                                                │
-│ • 8.4x GPU-Accelerated Logo Hover Zoom                                                          │
-│ • Smart Link Detection ──► Auto Search Swapping                                                 │
+│ • Private Browser Cache (localStorage): Checkboxes, Progress %, Settings, Filters                │
+│ • Offline CSV Sync Engine: Syncs offline CSV edits directly into browser cache                  │
+│ • Zebra Striped Rows & Colorised Company Badges · 8.4x GPU-Accelerated Logo Hover Zoom           │
 └─────────────────────────────────┬─────────────────────────────┬─────────────────────────────────┘
                                   │                             │
                                   ▼                             ▼
                     ┌───────────────────────────┐ ┌───────────────────────────┐
                     │     Local Data Files      │ │   Supabase Cloud DB       │
-                    │      public/jobs.json     │ │   (public.jobs table)     │
+                    │   jobs.csv / public JSON  │ │   (public.jobs table)     │
+                    │   (Offline Edits Source)  │ │   (Master Listings Repo)  │
                     └───────────────────────────┘ └───────────────────────────┘
 ```
+
+### Architecture Principles:
+1. **Job Listings Catalog (Supabase)**:
+   - Scraped job listings (`title`, `company`, `salary`, `deadline`, `skills`, `jds`) are uploaded and pushed to Supabase.
+   - Supabase serves as the centralized, shared job directory for all visitors and builds.
+2. **Progress & Checkboxes (Browser Cache per Person)**:
+   - Checkbox marks (`applied: true/false`), applied percentages, and custom filters are strictly stored in `localStorage` per browser of each person.
+   - Individual checkbox clicks do not mutate Supabase records or pollute other users' sessions.
+3. **Offline CSV Sync Engine**:
+   - Edits made to `jobs.csv` offline are automatically tracked by Vite dev middleware, synced to `public/jobs.csv` and `public/jobs.json`, and merged into the browser cache.
+   - Dedicated "Sync CSV" button in the dashboard allows 1-click re-syncing from local files or file drag-and-drop.
 
 | Layer | Technology | Purpose |
 |---|---|---|
 | **Frontend UI** | React 18, Vite 6, Tailwind CSS | Ultra-fast dashboard, responsive data table, real-time search, filters, and JD slide-over drawer |
-| **Cache Engine** | `src/cache.js` (LocalStorage + Cookies) | Local-first persistence of settings, filters, progress, and datasets |
-| **Cloud Database** | [Supabase](https://supabase.com) PostgreSQL | Automated cloud synchronization of vacancies, application states, and discovery timestamps |
-| **Data Storage** | `public/jobs.json` | Tabular datasets for zero-latency local review |
+| **Progress Cache** | `src/cache.js` (`localStorage`) | Isolated, per-browser application tracking, zero cookie bloat, zero auto-refreshes |
+| **Cloud Database** | [Supabase](https://supabase.com) PostgreSQL | Centralized public repository of job listings, taxonomies, and discovery timestamps |
+| **Offline CSV Sync** | PapaParse + Vite Watcher | Detects offline edits in `jobs.csv` and merges applied states into browser cache |
 | **Deployment** | Vercel / GitHub Pages | Static hosting with SPA routing and edge security headers |
 
 ---

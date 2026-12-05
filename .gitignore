@@ -27,3 +27,6 @@ public/showcase/
 # OS Files
 .DS_Store
 Thumbs.db
+
+.vercel
+logs/
