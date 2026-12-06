@@ -1,16 +1,17 @@
 # 🎯 NextRole · SOTA Job Analytics & Application Tracker
 
 [![Live on Vercel](https://img.shields.io/badge/Live-rolenext.vercel.app-black?style=for-the-badge&logo=vercel)](https://rolenext.vercel.app)
-[![Deploy to GitHub Pages](https://github.com/ranehal/NextRole/actions/workflows/deploy.yml/badge.svg)](https://github.com/ranehal/NextRole/actions/workflows/deploy.yml)
+[![CI](https://github.com/ranehal/NextRole/actions/workflows/ci.yml/badge.svg)](https://github.com/ranehal/NextRole/actions/workflows/ci.yml)
+[![Vercel Web Analytics](https://img.shields.io/badge/Analytics-Vercel_Web_Analytics-black?style=for-the-badge&logo=vercel)](https://vercel.com/docs/analytics)
 [![Supabase Database](https://img.shields.io/badge/Database-Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com)
 [![React 18](https://img.shields.io/badge/Frontend-React_18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
 [![Vite 6](https://img.shields.io/badge/Bundler-Vite_6-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev)
 [![Tailwind CSS](https://img.shields.io/badge/Styles-Tailwind_CSS_3.4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
 [![Security Hardened](https://img.shields.io/badge/Security-Cyberattack_Proof-blueviolet?style=for-the-badge&logo=shield)](vercel.json)
 
-A state-of-the-art Job Analytics and Application Tracking platform engineered for modern tech job portals and recruitment ecosystems. Features a local-first reactive UI built with **React 18 + Vite 6 + Tailwind CSS**, cloud persistence via **Supabase**, and production-ready, cyberattack-proof deployment on **Vercel** and **GitHub Pages**.
+A state-of-the-art Job Analytics and Application Tracking platform engineered for modern tech job portals and recruitment ecosystems. Features a local-first reactive UI built with **React 18 + Vite 6 + Tailwind CSS**, cloud persistence via **Supabase**, and production-ready, cyberattack-proof deployment on **Vercel** with **Vercel Web Analytics**.
 
-**🔗 Live app:** https://rolenext.vercel.app &nbsp;·&nbsp; **Mirror (GitHub Pages):** https://ranehal.github.io/NextRole/
+**🔗 Live app:** https://rolenext.vercel.app
 
 > **Privacy model:** the database stores **job listings only**. Your progress (which roles you applied to) is kept **only in your own browser's cookies** — compact hashed tokens, never uploaded, never shared across browsers.
 
@@ -75,7 +76,7 @@ Following **YAGNI** principles, local-first performance, zero-signup cookie pers
 | **Progress Cache** | `src/cache.js` (`localStorage`) | Isolated, per-browser application tracking, zero cookie bloat, zero auto-refreshes |
 | **Cloud Database** | [Supabase](https://supabase.com) PostgreSQL | Centralized public repository of job listings, taxonomies, and discovery timestamps |
 | **Offline CSV Sync** | PapaParse + Vite Watcher | Keeps public listings fresh; optional manual import of applied marks into cookies |
-| **Deployment** | Vercel / GitHub Pages | Static hosting with SPA routing and edge security headers |
+| **Deployment** | Vercel + Web Analytics | Static hosting, serverless `/api/jobs`, edge security headers, privacy-friendly page analytics |
 
 ---
 
@@ -103,31 +104,21 @@ npm run preview
 
 ---
 
-## ☁️ Vercel & GitHub Pages Deployment
+## ☁️ Deployment (Vercel only)
 
-NextRole is pre-configured with [`vercel.json`](vercel.json) for instant deployment to Vercel, and `.github/workflows/deploy.yml` for automated GitHub Pages hosting.
+The single live deployment is **https://rolenext.vercel.app**, configured by [`vercel.json`](vercel.json). GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) only checks that the build passes; it does not deploy.
 
-### 1-Click CLI Deployment
-```bash
-# Install Vercel CLI (if not already installed)
-npm install -g vercel
-
-# Deploy to Vercel
-vercel
-```
-
-### Git-Integrated Deployment (GitHub)
-1. Push your repository to GitHub:
+1. Set the server-side environment variables in Vercel → Project → Settings → Environment Variables (Production):
+   - `SUPABASE_URL` — `https://<project-ref>.supabase.co`
+   - `SUPABASE_SECRET_KEY` — a Supabase **secret** key (never commit it; `api/jobs.js` reads it from env only)
+2. Deploy to production:
    ```bash
-   git add .
-   git commit -m "feat: production ready NextRole frontend"
-   git push origin main
+   vercel --prod
    ```
-2. In the [Vercel Dashboard](https://vercel.com/new), select **Import Project** and choose your repository.
-3. Configure Environment Variables (Optional):
-   - `SUPABASE_URL`: `https://your-project.supabase.co`
-   - `SUPABASE_SECRET_KEY`: `your-supabase-service-role-key`
-4. Click **Deploy**.
+   [`.vercelignore`](.vercelignore) keeps `.env*`, scraper scripts, logs and CSV backups out of the upload.
+
+### Analytics
+[Vercel Web Analytics](https://vercel.com/docs/analytics) is mounted in [`src/main.jsx`](src/main.jsx) via `<Analytics />`. It is cookie-free and records page views only — never job progress. View it in Vercel → Project → **Analytics**.
 
 ---
 
