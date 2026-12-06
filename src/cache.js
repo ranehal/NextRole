@@ -1,14 +1,18 @@
-// Robust Local-First Caching & Persistence System for NextRole Job Analytics
-// Handles settings, filters, applied progress, jobs dataset, and JD descriptions.
+// Local-First Caching & Persistence for NextRole Job Analytics
+// - Job listings: database (Supabase) with a localStorage read-cache.
+// - Personal progress (applied): first-party cookies only, isolated per browser.
+// - Settings / filters / JD text: localStorage conveniences.
 
-export const COOKIE_APPLIED_KEY = 'job_analytics_applied';
+export const LEGACY_COOKIE_APPLIED_KEY = 'job_analytics_applied';
 export const COOKIE_THEME_KEY = 'job_analytics_theme';
 export const COOKIE_NEW_DAYS_KEY = 'job_analytics_new_days';
 
 export const STORAGE_SETTINGS_KEY = 'job_analytics_settings_v1';
 export const STORAGE_FILTERS_KEY = 'job_analytics_filters_v1';
-export const STORAGE_DATA_KEY = 'job_analytics_data_v1';
+export const STORAGE_DATA_KEY = 'job_analytics_data_v2';
 export const STORAGE_JD_KEY = 'job_analytics_jd_cache_v1';
+export const STORAGE_APPLIED_KEY = 'job_analytics_applied_v2';
+export const STORAGE_SCROLL_KEY = 'job_analytics_scroll_pos_v1';
 
 // Cookie utilities
 export function setCookie(name, value, days = 365) {
@@ -26,6 +30,14 @@ export function getCookie(name) {
     return match ? decodeURIComponent(match[1]) : null;
   } catch {
     return null;
+  }
+}
+
+export function removeCookie(name) {
+  try {
+    document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; SameSite=Lax`;
+  } catch (e) {
+    console.warn('Cookie remove error:', e);
   }
 }
 
@@ -85,8 +97,13 @@ export function loadCachedFilters() {
     modeFilter: 'all',
     typeFilter: 'all',
     appearedFilter: 'all',
+    deadlinePreset: 'all',
+    deadlineStartDate: '',
+    deadlineEndDate: '',
     hideApplied: false,
+    onlyApplied: false,
     hidePassed: false,
+    onlyPassed: false,
     hasEmailFilter: false
   };
 
@@ -109,47 +126,198 @@ export function saveCachedFilters(filters) {
 }
 
 // -------------------------------------------------------------
-// 3. Applied Progress Persistence (Zero-signup cookie + LocalStorage)
+// 3. Applied Progress Persistence — COOKIES ONLY, per browser
 // -------------------------------------------------------------
-export function loadCachedApplied() {
-  const cookieVal = getCookie(COOKIE_APPLIED_KEY);
-  if (cookieVal) {
-    try {
-      const parsed = JSON.parse(cookieVal);
-      if (parsed && typeof parsed === 'object') return parsed;
-    } catch {}
+// The database holds job listings only. A person's progress (which roles
+// they applied to) never leaves their browser: it lives in first-party
+// cookies, so every browser/profile keeps its own isolated record.
+//
+// Cookies are tiny (≈4 KB each) and ride along on every request, so the
+// format is deliberately compact: each job URL is hashed (FNV-1a, 32-bit)
+// to a fixed 7-char base36 token and tokens are packed back-to-back with no
+// separators. ~550 applied roles fit per cookie; progress is sharded over
+// up to APPLIED_COOKIE_SHARDS cookies (≈ 2,200 roles) which keeps request
+// headers far below the limits that caused HTTP 431 errors before.
+export const APPLIED_COOKIE_PREFIX = 'nr_p';
+const APPLIED_COOKIE_SHARDS = 4;
+const APPLIED_TOKEN_LEN = 7;
+const APPLIED_SHARD_CHARS = 3850; // multiple of 7 below the ~4096 B cookie cap
+const APPLIED_COOKIE_DAYS = 400;  // browsers cap cookie lifetime at 400 days
+
+export function appliedToken(url) {
+  const str = String(url || '').trim();
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
   }
-  try {
-    const localVal = localStorage.getItem(COOKIE_APPLIED_KEY);
-    if (localVal) {
-      const parsed = JSON.parse(localVal);
-      if (parsed && typeof parsed === 'object') {
-        setCookie(COOKIE_APPLIED_KEY, localVal, 365);
-        return parsed;
-      }
-    }
-  } catch {}
-  return {};
+  return (h >>> 0).toString(36).padStart(APPLIED_TOKEN_LEN, '0');
 }
 
-export function saveCachedApplied(appliedMap) {
-  const jsonStr = JSON.stringify(appliedMap);
-  setCookie(COOKIE_APPLIED_KEY, jsonStr, 365);
+function writeProgressCookie(name, value) {
+  const secure = typeof location !== 'undefined' && location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${name}=${value}; max-age=${APPLIED_COOKIE_DAYS * 86400}; path=/; SameSite=Lax${secure}`;
+}
+
+function readAppliedCookies() {
+  const set = new Set();
+  for (let i = 0; i < APPLIED_COOKIE_SHARDS; i++) {
+    const raw = getCookie(APPLIED_COOKIE_PREFIX + i);
+    if (!raw) continue;
+    for (let j = 0; j + APPLIED_TOKEN_LEN <= raw.length; j += APPLIED_TOKEN_LEN) {
+      const tok = raw.slice(j, j + APPLIED_TOKEN_LEN);
+      if (/^[0-9a-z]{7}$/.test(tok)) set.add(tok);
+    }
+  }
+  return set;
+}
+
+// One-time migration of progress stored by older builds (localStorage /
+// JSON cookie keyed by URL) into the compact cookie format, then purge it.
+function migrateLegacyApplied() {
+  const urls = [];
+  const collect = (raw) => {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        Object.entries(parsed).forEach(([url, v]) => { if (v) urls.push(url); });
+      }
+    } catch {}
+  };
   try {
-    localStorage.setItem(COOKIE_APPLIED_KEY, jsonStr);
+    [STORAGE_APPLIED_KEY, LEGACY_COOKIE_APPLIED_KEY].forEach((k) => {
+      const v = localStorage.getItem(k);
+      if (v) collect(v);
+      localStorage.removeItem(k);
+    });
+  } catch {}
+  const legacyCookie = getCookie(LEGACY_COOKIE_APPLIED_KEY);
+  if (legacyCookie) collect(legacyCookie);
+  removeCookie(LEGACY_COOKIE_APPLIED_KEY);
+  return urls.map(appliedToken);
+}
+
+/** @returns {Set<string>} applied tokens for this browser */
+export function loadAppliedSet() {
+  const set = readAppliedCookies();
+  const migrated = migrateLegacyApplied();
+  if (migrated.length) {
+    migrated.forEach((t) => set.add(t));
+    saveAppliedSet(set);
+  }
+  return set;
+}
+
+export function isApplied(set, url) {
+  return set.has(appliedToken(url));
+}
+
+/**
+ * Persists the set of applied tokens into sharded cookies.
+ * Returns false when progress exceeds cookie capacity (entries past it are not stored).
+ */
+export function saveAppliedSet(set) {
+  const packed = Array.from(set).filter((t) => t && t.length === APPLIED_TOKEN_LEN).join('');
+  let fits = true;
+  try {
+    for (let i = 0; i < APPLIED_COOKIE_SHARDS; i++) {
+      const chunk = packed.slice(i * APPLIED_SHARD_CHARS, (i + 1) * APPLIED_SHARD_CHARS);
+      if (chunk) writeProgressCookie(APPLIED_COOKIE_PREFIX + i, chunk);
+      else removeCookie(APPLIED_COOKIE_PREFIX + i);
+    }
+    fits = packed.length <= APPLIED_COOKIE_SHARDS * APPLIED_SHARD_CHARS;
+  } catch (e) {
+    console.warn('Failed to save applied progress cookies:', e);
+    return false;
+  }
+  if (!fits) console.warn('Applied progress exceeds cookie capacity; newest entries were not stored.');
+  return fits;
+}
+
+/** Builds the token set from a list of jobs carrying an `applied` flag. */
+export function appliedSetFromJobs(jobs) {
+  const set = new Set();
+  (jobs || []).forEach((j) => { if (j && j.applied && j.live_url) set.add(appliedToken(j.live_url)); });
+  return set;
+}
+
+// -------------------------------------------------------------
+// 3b. Manual CSV import (explicit user action only)
+// -------------------------------------------------------------
+// Merges `applied=True` rows from a CSV the user chose into THIS browser's
+// cookies. Never runs automatically, so a shared dataset can't leak one
+// person's progress into everybody's browser.
+export function importCsvAppliedToCookies(csvRecords) {
+  const set = loadAppliedSet();
+  let newlyAddedCount = 0;
+  (csvRecords || []).forEach((item) => {
+    if (!item || !item.live_url) return;
+    if (String(item.applied).trim().toLowerCase() !== 'true') return;
+    const tok = appliedToken(item.live_url);
+    if (!set.has(tok)) { set.add(tok); newlyAddedCount++; }
+  });
+  if (newlyAddedCount) saveAppliedSet(set);
+  return { appliedSet: set, newlyAddedCount, totalApplied: set.size };
+}
+
+// -------------------------------------------------------------
+// 3c. Scroll Retention System
+// -------------------------------------------------------------
+// Saves and restores user's vertical scroll position across refreshes,
+// filters, re-renders, and background sync operations.
+export function loadCachedScrollPosition() {
+  try {
+    const sessionVal = sessionStorage.getItem(STORAGE_SCROLL_KEY);
+    if (sessionVal !== null) {
+      const pos = parseInt(sessionVal, 10);
+      if (!isNaN(pos) && pos >= 0) return pos;
+    }
+    const localVal = localStorage.getItem(STORAGE_SCROLL_KEY);
+    if (localVal !== null) {
+      const pos = parseInt(localVal, 10);
+      if (!isNaN(pos) && pos >= 0) return pos;
+    }
+  } catch {}
+  return 0;
+}
+
+export function saveCachedScrollPosition(y) {
+  try {
+    if (typeof y !== 'number' || isNaN(y) || y < 0) return;
+    const rounded = Math.round(y);
+    sessionStorage.setItem(STORAGE_SCROLL_KEY, String(rounded));
+    localStorage.setItem(STORAGE_SCROLL_KEY, String(rounded));
+  } catch {}
+}
+
+export function clearCachedScrollPosition() {
+  try {
+    sessionStorage.removeItem(STORAGE_SCROLL_KEY);
+    localStorage.removeItem(STORAGE_SCROLL_KEY);
   } catch {}
 }
 
 // -------------------------------------------------------------
 // 4. Jobs Dataset Local-First Cache ("once fetched data - don't fetch twice")
 // -------------------------------------------------------------
-export function loadCachedJobsData() {
+export function clearCachedJobsData() {
   try {
+    localStorage.removeItem(STORAGE_DATA_KEY);
+    localStorage.removeItem('job_analytics_data_v1'); // Cleanup obsolete v1 cache
+  } catch {}
+}
+
+export function loadCachedJobsData(maxAgeMs = 3 * 60 * 1000) {
+  try {
+    // Cleanup any obsolete v1 cache immediately
+    try { localStorage.removeItem('job_analytics_data_v1'); } catch {}
+
     const raw = localStorage.getItem(STORAGE_DATA_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && Array.isArray(parsed.jobs) && parsed.jobs.length > 0) {
-      return parsed; // { jobs, timestamp, source }
+      const isStale = Boolean(parsed.timestamp && (Date.now() - parsed.timestamp > maxAgeMs));
+      return { ...parsed, isStale }; // { jobs, timestamp, source, isStale }
     }
   } catch {}
   return null;
@@ -157,8 +325,9 @@ export function loadCachedJobsData() {
 
 export function saveCachedJobsData(jobs, source = 'local') {
   try {
+    // Progress lives only in cookies: drop the `applied` flag from the cache.
     const payload = {
-      jobs,
+      jobs: (jobs || []).map(({ applied, ...rest }) => rest),
       timestamp: Date.now(),
       source
     };

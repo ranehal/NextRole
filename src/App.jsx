@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Papa from 'papaparse';
 import {
   Briefcase,
@@ -20,6 +20,7 @@ import {
   Flame,
   Hourglass,
   CalendarX,
+  Archive,
   Globe,
   Mail,
   Send,
@@ -40,21 +41,28 @@ import {
   EyeOff,
   Filter,
   ShieldCheck,
-  Database
+  Database,
+  FileSpreadsheet,
+  Upload
 } from 'lucide-react';
 import {
   loadCachedSettings,
   saveCachedSettings,
   loadCachedFilters,
   saveCachedFilters,
-  loadCachedApplied,
-  saveCachedApplied,
+  loadAppliedSet,
+  saveAppliedSet,
+  isApplied as isAppliedInSet,
+  appliedToken,
   loadCachedJobsData,
   saveCachedJobsData,
   loadCachedJdText,
   saveCachedJdText,
   isOstadLink,
-  getCompanyTheme
+  getCompanyTheme,
+  importCsvAppliedToCookies,
+  loadCachedScrollPosition,
+  saveCachedScrollPosition
 } from './cache';
 
 // 3-Letter Month Formatter Helper (e.g., "9 September" -> "9 Sep", "4ঠা November" -> "4 Nov")
@@ -117,6 +125,10 @@ function getCompanyInitials(name = '') {
 }
 
 // Company Monogram & Logo Thumbnail Component with 2x MORE ZOOM on Hover
+function getCompanySearchUrl(company) {
+  return `https://www.google.com/search?q=${encodeURIComponent(`"${company}" company Bangladesh`)}`;
+}
+
 function CompanyAvatar({ company, logo, size = 'sm', isDark = false }) {
   const [imgError, setImgError] = useState(false);
   const initials = getCompanyInitials(company);
@@ -164,6 +176,69 @@ function CompanyAvatar({ company, logo, size = 'sm', isDark = false }) {
   );
 }
 
+// Loading skeleton drawn at the real table's geometry (same columns, row
+// pitch and insets) so content resolves in place instead of jumping in.
+// Bar widths vary row to row so it doesn't read as a repeated stamp.
+const SKELETON_WIDTHS = [
+  [72, 48, 60, 40], [55, 62, 45, 52], [80, 40, 70, 36],
+  [48, 58, 52, 60], [66, 45, 64, 44], [58, 70, 40, 50]
+];
+
+function TableSkeleton({ isDark = false, rows = 6 }) {
+  const bar = isDark ? 'bg-white/[0.07]' : 'bg-[#141210]/[0.08]';
+  const barStrong = isDark ? 'bg-white/[0.12]' : 'bg-[#141210]/[0.13]';
+  return (
+    <div className="overflow-x-auto" role="status" aria-live="polite" aria-busy="true">
+      <span className="sr-only">Loading live opportunities…</span>
+      <table className="w-full text-left text-xs border-collapse" aria-hidden="true">
+        <thead
+          className={`${
+            isDark ? 'bg-[#12100E] border-white/10 text-zinc-500' : 'bg-[#E5DEC9] border-[#D0C6B8] text-[#4A443B]/70'
+          } border-b uppercase tracking-wider font-semibold text-[11px]`}
+        >
+          <tr>
+            {['#', 'Role', 'Company', 'Skills', 'Mode', 'Salary', 'Email', 'Deadline', ''].map((h, i) => (
+              <th key={i} className={`px-3 py-3 ${i === 8 ? 'text-right' : ''}`}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className={`divide-y ${isDark ? 'divide-white/5' : 'divide-[#D9D0C3]/60'}`}>
+          {Array.from({ length: rows }).map((_, r) => {
+            const [w1, w2, w3, w4] = SKELETON_WIDTHS[r % SKELETON_WIDTHS.length];
+            return (
+              <tr key={r} className="nr-skeleton-row h-[82px]" style={{ animationDelay: `${r * 90}ms` }}>
+                <td className="px-3 w-14"><div className={`size-4 rounded mx-auto ${bar}`} /></td>
+                <td className="px-3 min-w-[190px]">
+                  <div className={`h-3 rounded-full ${barStrong}`} style={{ width: `${w1}%` }} />
+                  <div className={`h-2.5 rounded-full mt-2 ${bar}`} style={{ width: `${w2}%` }} />
+                </td>
+                <td className="px-3 min-w-[150px]">
+                  <div className="flex items-center gap-2">
+                    <div className={`size-7 rounded-lg flex-none ${bar}`} />
+                    <div className={`h-2.5 rounded-full ${bar}`} style={{ width: `${w3}%` }} />
+                  </div>
+                </td>
+                <td className="px-3 min-w-[210px]">
+                  <div className="flex gap-1.5">
+                    <div className={`h-5 w-14 rounded-md ${bar}`} />
+                    <div className={`h-5 w-10 rounded-md ${bar}`} />
+                    <div className={`h-5 w-12 rounded-md ${bar}`} />
+                  </div>
+                </td>
+                <td className="px-3"><div className={`h-5 w-14 rounded-md ${bar}`} /></td>
+                <td className="px-3"><div className={`h-2.5 w-10 rounded-full mx-auto ${bar}`} /></td>
+                <td className="px-3"><div className={`size-4 rounded mx-auto ${bar}`} /></td>
+                <td className="px-3"><div className={`h-2.5 rounded-full ${bar}`} style={{ width: `${w4 + 20}%` }} /></td>
+                <td className="px-3"><div className={`h-7 w-24 rounded-lg ml-auto ${bar}`} /></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function App() {
   // Load saved settings from local-first storage
   const initialSettings = useMemo(() => loadCachedSettings(), []);
@@ -174,6 +249,10 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [dataSource, setDataSource] = useState('cache'); // 'cache' | 'supabase' | 'local'
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState('Just now');
+  const [syncNotice, setSyncNotice] = useState('');
+  const [selectedTimelineDate, setSelectedTimelineDate] = useState(null);
 
   // Settings states: theme, newWithinDays, showAnalyticsDeck, sorting
   const [theme, setTheme] = useState(initialSettings.theme);
@@ -191,8 +270,13 @@ export default function App() {
   const [modeFilter, setModeFilter] = useState(initialFilters.modeFilter);
   const [typeFilter, setTypeFilter] = useState(initialFilters.typeFilter);
   const [appearedFilter, setAppearedFilter] = useState(initialFilters.appearedFilter);
-  const [hideApplied, setHideApplied] = useState(initialFilters.hideApplied);
-  const [hidePassed, setHidePassed] = useState(initialFilters.hidePassed);
+  const [deadlinePreset, setDeadlinePreset] = useState(initialFilters.deadlinePreset || 'all');
+  const [deadlineStartDate, setDeadlineStartDate] = useState(initialFilters.deadlineStartDate || '');
+  const [deadlineEndDate, setDeadlineEndDate] = useState(initialFilters.deadlineEndDate || '');
+  const [hideApplied, setHideApplied] = useState(initialFilters.hideApplied || false);
+  const [onlyApplied, setOnlyApplied] = useState(initialFilters.onlyApplied || false);
+  const [hidePassed, setHidePassed] = useState(initialFilters.hidePassed || false);
+  const [onlyPassed, setOnlyPassed] = useState(initialFilters.onlyPassed || false);
   const [hasEmailFilter, setHasEmailFilter] = useState(initialFilters.hasEmailFilter);
 
   // JD Drawer Modal state
@@ -236,8 +320,13 @@ export default function App() {
       modeFilter,
       typeFilter,
       appearedFilter,
+      deadlinePreset,
+      deadlineStartDate,
+      deadlineEndDate,
       hideApplied,
+      onlyApplied,
       hidePassed,
+      onlyPassed,
       hasEmailFilter
     });
   }, [
@@ -249,31 +338,166 @@ export default function App() {
     modeFilter,
     typeFilter,
     appearedFilter,
+    deadlinePreset,
+    deadlineStartDate,
+    deadlineEndDate,
     hideApplied,
+    onlyApplied,
     hidePassed,
+    onlyPassed,
     hasEmailFilter
   ]);
 
-  // Dynamic system today reference date (September 9, 2026)
-  const todayRef = useMemo(() => new Date('2026-09-08T00:00:00Z'), []);
+  // -------------------------------------------------------------
+  // Persistent Scroll Retention (preserves window scroll position
+  // across page reloads, browser refreshes, filters & background sync)
+  // -------------------------------------------------------------
+  useEffect(() => {
+    let timer = null;
+    const handleScroll = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        saveCachedScrollPosition(window.scrollY);
+      }, 80);
+    };
+
+    const handleBeforeUnload = () => {
+      saveCachedScrollPosition(window.scrollY);
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, []);
+
+  const isScrollRestoredRef = useRef(false);
+  useEffect(() => {
+    if (jobs.length > 0 && !isScrollRestoredRef.current) {
+      const savedScroll = loadCachedScrollPosition();
+      if (savedScroll > 0) {
+        requestAnimationFrame(() => {
+          setTimeout(() => {
+            window.scrollTo({ top: savedScroll, behavior: 'instant' });
+            isScrollRestoredRef.current = true;
+          }, 50);
+        });
+      } else {
+        isScrollRestoredRef.current = true;
+      }
+    }
+  }, [jobs.length]);
+
+  // Dynamic system today reference date: normalized benchmarks (Local & UTC)
   const todayDate = useMemo(() => new Date(), []);
+  const todayDateOnly = useMemo(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  }, []);
+  const todayLocalIso = useMemo(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }, []);
+  const todayUtcIso = useMemo(() => {
+    const d = new Date();
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  }, []);
 
   // -------------------------------------------------------------
-  // Data Hydration Helper
+  // Deadline Date Range Preset & Filter Handlers
+  // -------------------------------------------------------------
+  const handleDeadlinePresetChange = (preset) => {
+    setDeadlinePreset(preset);
+    const now = new Date();
+    const getIso = (dateObj) => {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+
+    if (preset === 'all') {
+      setDeadlineStartDate('');
+      setDeadlineEndDate('');
+    } else if (preset === 'today') {
+      setDeadlineStartDate(todayLocalIso);
+      setDeadlineEndDate(todayLocalIso);
+    } else if (preset === 'urgent_3d') {
+      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 3);
+      setDeadlineStartDate(todayLocalIso);
+      setDeadlineEndDate(getIso(target));
+    } else if (preset === 'week_7d') {
+      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
+      setDeadlineStartDate(todayLocalIso);
+      setDeadlineEndDate(getIso(target));
+    } else if (preset === 'fortnight_14d') {
+      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14);
+      setDeadlineStartDate(todayLocalIso);
+      setDeadlineEndDate(getIso(target));
+    } else if (preset === 'month_30d') {
+      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30);
+      setDeadlineStartDate(todayLocalIso);
+      setDeadlineEndDate(getIso(target));
+    } else if (preset === 'this_month') {
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const lastDay = new Date(y, now.getMonth() + 1, 0).getDate();
+      setDeadlineStartDate(`${y}-${m}-01`);
+      setDeadlineEndDate(`${y}-${m}-${String(lastDay).padStart(2, '0')}`);
+    } else if (preset === 'next_month') {
+      const nextM = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+      const y = nextM.getFullYear();
+      const m = String(nextM.getMonth() + 1).padStart(2, '0');
+      const lastDay = new Date(y, nextM.getMonth() + 1, 0).getDate();
+      setDeadlineStartDate(`${y}-${m}-01`);
+      setDeadlineEndDate(`${y}-${m}-${String(lastDay).padStart(2, '0')}`);
+    }
+  };
+
+  const handleCustomDeadlineChange = (field, val) => {
+    setDeadlinePreset('custom');
+    if (field === 'start') {
+      setDeadlineStartDate(val);
+    } else {
+      setDeadlineEndDate(val);
+    }
+  };
+
+  const clearDeadlineFilter = () => {
+    setDeadlinePreset('all');
+    setDeadlineStartDate('');
+    setDeadlineEndDate('');
+  };
+
+  // -------------------------------------------------------------
+  // Data Hydration Helper — `applied` comes ONLY from this browser's cookies
   // -------------------------------------------------------------
   const hydrateJobItems = (rawData) => {
-    const savedApplied = loadCachedApplied();
+    const appliedSet = loadAppliedSet();
+    const currentTime = Date.now();
 
-    return rawData.map((item, index) => {
-      const url = item.live_url;
-      const isApplied = savedApplied[url] !== undefined
-        ? savedApplied[url]
-        : String(item.applied).toLowerCase() === 'true';
+    // Determine latest scrape date present across the dataset
+    let latestAppearedDateIso = '';
+    rawData.forEach((item) => {
+      const raw = item.appeard_datetime || item.appeared_datetime;
+      if (raw) {
+        const iso = String(raw).slice(0, 10);
+        if (iso > latestAppearedDateIso) latestAppearedDateIso = iso;
+      }
+    });
 
-      // Calculate deadline ISO if missing
+    const hydrated = rawData.map((item, index) => {
+      // Progress is per-browser: any `applied` field in the dataset is ignored.
+      const isApplied = isAppliedInSet(appliedSet, item.live_url);
+
+      // Calculate deadline ISO if missing (supporting Bengali ordinals e.g. 4ঠা November)
       let deadlineIso = item.deadline_iso || '';
       if (!deadlineIso && item.deadline) {
-        const m = item.deadline.match(/(\d+)\s+([A-Za-z]+)/);
+        const m = item.deadline.match(/(\d+)\s*(?:ঠা|ই|শে|লা|রা|তম|র্থ)?\s+([A-Za-z]+)/i);
         if (m) {
           const day = String(m[1]).padStart(2, '0');
           const monthMap = {
@@ -289,11 +513,14 @@ export default function App() {
       // Deadline urgency & Delisted / Disappeared detection
       let deadlineDiffDays = null;
       let isPastDeadline = false;
+      let isClosingToday = false;
       if (deadlineIso) {
-        const dDate = new Date(`${deadlineIso}T23:59:59Z`);
-        const diffMs = dDate.getTime() - todayRef.getTime();
-        deadlineDiffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+        const parts = deadlineIso.split('-').map(Number);
+        const dDate = new Date(parts[0], parts[1] - 1, parts[2]);
+        const diffMs = dDate.getTime() - todayDateOnly.getTime();
+        deadlineDiffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
         isPastDeadline = deadlineDiffDays < 0;
+        isClosingToday = deadlineDiffDays === 0;
       }
 
       const isDelisted = Boolean(
@@ -301,22 +528,67 @@ export default function App() {
         String(item.disappeared_datetime).trim() !== '' &&
         item.disappeared_datetime !== 'N/A'
       );
-      const isDeadlinePassed = isDelisted || isPastDeadline;
-      const isDeadlineSoon = !isDelisted && deadlineDiffDays !== null && deadlineDiffDays >= 0 && deadlineDiffDays <= 3;
+      // Calendar deadline expired OR delisted by employer
+      const isDeadlinePassed = isPastDeadline || isDelisted;
+      const isDeadlineSoon = !isDelisted && !isPastDeadline && deadlineDiffDays !== null && deadlineDiffDays >= 0 && deadlineDiffDays <= 3;
 
       const deadline_display = formatMonth3Ltr(item.deadline);
 
-      // Appeared Date & Exact Days Old Calculation
+      // Appeared Date & Exact Days Old Calculation (supports both appeard_datetime and appeared_datetime)
       let daysOld = 0;
+      let isAppearedToday = false;
       let appearedDateIso = '';
-      if (item.appeard_datetime) {
+      const rawAppDateStr = item.appeard_datetime || item.appeared_datetime;
+      if (rawAppDateStr) {
         try {
-          const appDate = new Date(item.appeard_datetime);
-          appearedDateIso = appDate.toISOString().slice(0, 10);
+          const appDate = new Date(rawAppDateStr);
+          const year = appDate.getFullYear();
+          const month = String(appDate.getMonth() + 1).padStart(2, '0');
+          const day = String(appDate.getDate()).padStart(2, '0');
+          appearedDateIso = `${year}-${month}-${day}`;
+
+          const diffMs = currentTime - appDate.getTime();
+          const elapsedHours = diffMs / (1000 * 60 * 60);
           const appDateOnly = new Date(appDate.getFullYear(), appDate.getMonth(), appDate.getDate());
-          const todayDateOnly = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
-          const diffMs = todayDateOnly.getTime() - appDateOnly.getTime();
-          daysOld = Math.max(0, Math.round(diffMs / (1000 * 60 * 60 * 24)));
+          const localCalDays = Math.round((todayDateOnly.getTime() - appDateOnly.getTime()) / (1000 * 60 * 60 * 24));
+
+          // Robust check for "Appeared Today":
+          // 1. Elapsed hours < 24 (discovered within the last 24 hours)
+          // 2. Calendar day matches today locally (localCalDays <= 0)
+          // 3. Calendar day matches today in UTC (appearedDateIso === todayUtcIso)
+          // 4. Matches latest batch in dataset and < 36 hours old (timezone & midnight boundary resilient)
+          if (
+            elapsedHours < 24 ||
+            localCalDays <= 0 ||
+            appearedDateIso === todayLocalIso ||
+            appearedDateIso === todayUtcIso ||
+            (appearedDateIso === latestAppearedDateIso && elapsedHours < 36)
+          ) {
+            daysOld = 0;
+            isAppearedToday = true;
+          } else {
+            daysOld = Math.max(1, Math.floor(elapsedHours / 24));
+          }
+        } catch {}
+      }
+
+      // Disappeared Date Calculation
+      let disappearedDateIso = '';
+      let isDisappearedToday = false;
+      const rawDisDateStr = item.disappeared_datetime;
+      if (rawDisDateStr && rawDisDateStr !== 'N/A' && String(rawDisDateStr).trim() !== '') {
+        try {
+          const disDate = new Date(rawDisDateStr);
+          const year = disDate.getFullYear();
+          const month = String(disDate.getMonth() + 1).padStart(2, '0');
+          const day = String(disDate.getDate()).padStart(2, '0');
+          disappearedDateIso = `${year}-${month}-${day}`;
+          if (
+            disappearedDateIso === todayLocalIso ||
+            disappearedDateIso === todayUtcIso
+          ) {
+            isDisappearedToday = true;
+          }
         } catch {}
       }
 
@@ -341,41 +613,80 @@ export default function App() {
         deadlineDiffDays,
         deadline_display,
         isDelisted,
+        isPastDeadline,
+        isClosingToday,
         isDeadlineSoon,
         isDeadlinePassed,
         daysOld,
+        isAppearedToday,
         appearedDateIso,
+        disappearedDateIso,
+        isDisappearedToday,
         direct_apply_url: directApplyUrl,
         email,
         skillsList,
         company_logo: item.company_logo || ''
       };
     });
+
+    return hydrated;
   };
+
+  const fileInputRef = useRef(null);
 
   // -------------------------------------------------------------
   // Local-First Data Fetching: Don't fetch same twice!
+  // Supabase stores the job listings catalog only; progress & checkboxes
+  // live in this browser's cookies and never leave it.
   // -------------------------------------------------------------
   const fetchJobs = async (forceRefresh = false) => {
-    // Check local-first cache if not forcing refresh
-    if (!forceRefresh) {
-      const cached = loadCachedJobsData();
-      if (cached && Array.isArray(cached.jobs) && cached.jobs.length > 0) {
-        setJobs(cached.jobs);
-        setDataSource(cached.source || 'cache');
-        setLoading(false);
+    // 1. Instant Local-First Render: Immediately hydrate and display cached data
+    const cached = !forceRefresh ? loadCachedJobsData() : null;
+    let hasRenderedFromCache = false;
+
+    if (cached && Array.isArray(cached.jobs) && cached.jobs.length > 0) {
+      // Re-hydrate cached jobs with today's date calculations & cookie progress
+      const rehydrated = hydrateJobItems(cached.jobs);
+      setJobs(rehydrated);
+      setDataSource(cached.source || 'cache');
+      setLoading(false);
+      hasRenderedFromCache = true;
+
+      // If cache is fresh (< 3 mins) and not force refresh, we can skip network
+      if (!cached.isStale && !forceRefresh) {
         return;
       }
     }
 
-    setLoading(true);
+    setJobs((prev) => {
+      if (!hasRenderedFromCache && (!prev || prev.length === 0)) {
+        setLoading(true);
+      }
+      return prev;
+    });
     setError(null);
 
     try {
       let rawData = null;
       let source = 'local';
+      let offlineCsvRecords = null;
 
-      // 1. First priority: Live Supabase API via /api/jobs (Vercel Serverless Function)
+      // Step 1: Detect & Sync Offline CSV:
+      // Inspect local jobs.csv for listing edits (its `applied` column is ignored)
+      try {
+        const csvRes = await fetch('./jobs.csv?t=' + Date.now());
+        if (csvRes.ok) {
+          const csvText = await csvRes.text();
+          const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
+          if (parsed && Array.isArray(parsed.data) && parsed.data.length > 0) {
+            offlineCsvRecords = parsed.data;
+          }
+        }
+      } catch (e) {
+        console.warn('Offline CSV inspection notice:', e);
+      }
+
+      // Step 2: Fetch Central Job Listings from Supabase
       try {
         const apiRes = await fetch('/api/jobs');
         if (apiRes.ok) {
@@ -389,8 +700,8 @@ export default function App() {
         console.warn('API /api/jobs notice (proceeding to local fallback):', e);
       }
 
-      // 2. Second priority: Local jobs.json
-      if (!rawData) {
+      // Step 3: Second priority: Local jobs.json
+      if (!rawData || rawData.length === 0) {
         try {
           const res = await fetch('./jobs.json?t=' + Date.now());
           if (res.ok) {
@@ -400,77 +711,167 @@ export default function App() {
         } catch {}
       }
 
-      // 3. Third priority: Local jobs.csv
-      if (!rawData) {
-        const csvRes = await fetch('./jobs.csv?t=' + Date.now());
-        if (csvRes.ok) {
-          const csvText = await csvRes.text();
-          const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
-          rawData = parsed.data;
+      // Step 4: Third priority: Local jobs.csv
+      if (!rawData || rawData.length === 0) {
+        if (offlineCsvRecords && offlineCsvRecords.length > 0) {
+          rawData = offlineCsvRecords;
           source = 'csv';
         }
       }
 
       if (!rawData || rawData.length === 0) {
-        throw new Error('No jobs data found. Please run: python scrape.py');
+        if (!hasRenderedFromCache) {
+          throw new Error('No jobs data found. Please run: python scrape.py');
+        }
+        return;
       }
 
-      // If data source was Supabase, merge with static catalog to ensure all rich taxonomies exist
+      // Merge rich taxonomies & offline CSV listing edits with Supabase catalog
       if (source === 'supabase') {
         try {
-          const staticRes = await fetch('./jobs.json');
-          if (staticRes.ok) {
-            const staticJobs = await staticRes.json();
-            const staticMap = new Map(staticJobs.map((j) => [j.live_url, j]));
+          if (offlineCsvRecords && offlineCsvRecords.length > 0) {
+            const csvMap = new Map(offlineCsvRecords.map((j) => [j.live_url, j]));
             rawData = rawData.map((item) => {
-              const matched = staticMap.get(item.live_url);
-              return matched ? { ...matched, ...item, applied: item.applied } : item;
+              const matched = csvMap.get(item.live_url);
+              // Supabase listings combined with offline CSV edits (CSV rich fields take precedence)
+              return matched ? { ...item, ...matched } : item;
             });
+          } else {
+            const staticRes = await fetch('./jobs.json?t=' + Date.now());
+            if (staticRes.ok) {
+              const staticJobs = await staticRes.json();
+              const staticMap = new Map(staticJobs.map((j) => [j.live_url, j]));
+              rawData = rawData.map((item) => {
+                const matched = staticMap.get(item.live_url);
+                return matched ? { ...item, ...matched } : item;
+              });
+            }
           }
         } catch {}
       }
 
+      // Preserve vertical scroll position during background updates
+      const currentScroll = window.scrollY;
+
+      // Hydrate with this browser's cookie progress
       const hydrated = hydrateJobItems(rawData);
       setJobs(hydrated);
       setDataSource(source);
-      // Cache locally so we don't fetch twice!
+      // Cache locally for instant next load
       saveCachedJobsData(hydrated, source);
+      setLastSyncTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+
+      if (currentScroll > 0) {
+        requestAnimationFrame(() => {
+          window.scrollTo({ top: currentScroll, behavior: 'instant' });
+        });
+      }
     } catch (err) {
       console.error(err);
-      setError(err.message);
+      if (!hasRenderedFromCache) {
+        setError(err.message);
+      }
     } finally {
       setLoading(false);
+      setIsSyncing(false);
+    }
+  };
+
+  const triggerRealtimeSync = async () => {
+    setIsSyncing(true);
+    setSyncNotice('Syncing with Supabase & CSV in Realtime...');
+    await fetchJobs(true);
+    setSyncNotice('Realtime Sync Complete!');
+    setTimeout(() => setSyncNotice(''), 3500);
+  };
+
+  // Dedicated Offline CSV Sync Handler (reads root jobs.csv or uploaded CSV)
+  const handleSyncOfflineCsv = async (file = null) => {
+    setIsSyncing(true);
+    setSyncNotice('Importing applied marks from CSV into this browser...');
+    try {
+      let records = null;
+      if (file) {
+        const text = await file.text();
+        const parsed = Papa.parse(text, { header: true, skipEmptyLines: true });
+        records = parsed.data;
+      } else {
+        // 1. Try local dev endpoint
+        try {
+          const apiRes = await fetch('/api/sync-offline-csv');
+          if (apiRes.ok) {
+            const json = await apiRes.json();
+            if (json && json.records) {
+              records = json.records;
+            }
+          }
+        } catch {}
+
+        // 2. Fetch fresh ./jobs.csv
+        if (!records) {
+          const csvRes = await fetch('./jobs.csv?t=' + Date.now());
+          if (csvRes.ok) {
+            const csvText = await csvRes.text();
+            const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
+            records = parsed.data;
+          }
+        }
+      }
+
+      if (records && records.length > 0) {
+        const currentScroll = window.scrollY;
+        const syncResult = importCsvAppliedToCookies(records);
+        // Re-hydrate jobs and refresh state
+        setJobs((prev) => {
+          const baseData = prev && prev.length > 0 ? prev : records;
+          const updated = hydrateJobItems(baseData);
+          saveCachedJobsData(updated, 'csv-sync');
+          return updated;
+        });
+        if (currentScroll > 0) {
+          requestAnimationFrame(() => {
+            window.scrollTo({ top: currentScroll, behavior: 'instant' });
+          });
+        }
+        setSyncNotice(`Synced offline CSV! ${syncResult.totalApplied} applied roles now saved in this browser's cookies.`);
+      } else {
+        setSyncNotice('No records found in offline CSV.');
+      }
+    } catch (e) {
+      console.error('Failed to sync offline CSV:', e);
+      setSyncNotice('Failed to sync offline CSV: ' + e.message);
+    } finally {
+      setIsSyncing(false);
+      setTimeout(() => setSyncNotice(''), 4000);
     }
   };
 
   useEffect(() => {
     fetchJobs();
+    // Auto background poll every 60s for true realtime sync
+    const interval = setInterval(() => {
+      fetchJobs(true);
+    }, 60000);
+    return () => clearInterval(interval);
   }, []);
 
   // -------------------------------------------------------------
-  // Applied State Persistence & Live Supabase Cloud Sync
+  // Applied State Persistence (Strictly Browser Cache per Person)
   // -------------------------------------------------------------
-  const syncAppliedToCloud = async (liveUrl, nextAppliedState) => {
-    try {
-      await fetch('/api/jobs', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ live_url: liveUrl, applied: nextAppliedState })
-      });
-    } catch (e) {
-      console.warn('Live Supabase sync deferred (offline/local):', e);
-    }
-  };
-
   const persistJobsApplied = (nextJobs) => {
-    const appliedMap = {};
+    // Start from what's stored so progress on roles missing from the current
+    // dataset survives; then apply the visible rows' state on top.
+    const next = loadAppliedSet();
     nextJobs.forEach((j) => {
-      if (j.applied) appliedMap[j.live_url] = true;
+      if (!j.live_url) return;
+      const tok = appliedToken(j.live_url);
+      if (j.applied) next.add(tok);
+      else next.delete(tok);
     });
-    saveCachedApplied(appliedMap);
+    saveAppliedSet(next);
   };
 
-  // Toggle applied checkbox
+  // Toggle applied checkbox (cookie-only progress - zero network writes)
   const toggleApplied = (liveUrl) => {
     let nextState = false;
     setJobs((prev) => {
@@ -492,9 +893,6 @@ export default function App() {
       }
       return prev;
     });
-
-    // Cloud background sync
-    syncAppliedToCloud(liveUrl, nextState);
   };
 
   // Auto mark applied as true when clicking Direct Apply
@@ -512,8 +910,6 @@ export default function App() {
       }
       return prev;
     });
-
-    syncAppliedToCloud(liveUrl, true);
   };
 
   // -------------------------------------------------------------
@@ -577,18 +973,25 @@ export default function App() {
     }
   };
 
-  // Analytics Stats and Aggregations
+  // Analytics Stats and Aggregations (Real Daily Dynamics, Job Types & Posts Lifecycle)
   const stats = useMemo(() => {
     const total = jobs.length;
     const active = jobs.filter((j) => !j.disappeared_datetime).length;
     const applied = jobs.filter((j) => j.applied).length;
     const appliedRate = total > 0 ? Math.round((applied / total) * 100) : 0;
     
-    const newRolesCount = jobs.filter((j) => j.daysOld <= newWithinDays).length;
-    const appearedTodayCount = jobs.filter((j) => j.daysOld === 0).length;
+    const appearedTodayCount = jobs.filter((j) => j.isAppearedToday || j.daysOld === 0).length;
+    const newRolesCount = jobs.filter((j) => j.isAppearedToday || j.daysOld <= newWithinDays).length;
 
     const deadlineSoon = jobs.filter((j) => j.isDeadlineSoon).length;
-    const deadlinePassed = jobs.filter((j) => j.isDeadlinePassed).length;
+    // Strict calendar deadline expired count (elapsed past deadline)
+    const deadlinePassed = jobs.filter((j) => j.isPastDeadline).length;
+    // Delisted / removed by company before or on deadline
+    const delistedCount = jobs.filter((j) => j.isDelisted).length;
+    // Closing today (0 days remaining)
+    const closingTodayCount = jobs.filter((j) => j.isClosingToday).length;
+    // Total closed or delisted jobs
+    const closedCount = jobs.filter((j) => j.isPastDeadline || j.isDelisted).length;
 
     const remote = jobs.filter((j) => j.remote_onsite === 'Remote').length;
     const onsite = jobs.filter((j) => j.remote_onsite === 'Onsite').length;
@@ -596,6 +999,50 @@ export default function App() {
 
     const withEmail = jobs.filter((j) => j.email).length;
     const withDirectApply = jobs.filter((j) => !isOstadLink(j.direct_apply_url)).length;
+
+    // Daily Appeared vs Disappeared Dynamics Mapping
+    const dailyDynamicsMap = {};
+    jobs.forEach((j) => {
+      if (j.appearedDateIso) {
+        if (!dailyDynamicsMap[j.appearedDateIso]) {
+          dailyDynamicsMap[j.appearedDateIso] = { date: j.appearedDateIso, appeared: 0, disappeared: 0 };
+        }
+        dailyDynamicsMap[j.appearedDateIso].appeared += 1;
+      }
+      if (j.disappearedDateIso) {
+        if (!dailyDynamicsMap[j.disappearedDateIso]) {
+          dailyDynamicsMap[j.disappearedDateIso] = { date: j.disappearedDateIso, appeared: 0, disappeared: 0 };
+        }
+        dailyDynamicsMap[j.disappearedDateIso].disappeared += 1;
+      }
+    });
+
+    const maxDailyAppeared = Math.max(1, ...Object.values(dailyDynamicsMap).map((d) => d.appeared));
+    const maxDailyDisappeared = Math.max(1, ...Object.values(dailyDynamicsMap).map((d) => d.disappeared));
+    const maxDailyFlux = Math.max(maxDailyAppeared, maxDailyDisappeared);
+
+    const dailyTimeline = Object.values(dailyDynamicsMap)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((d) => {
+        const net = d.appeared - d.disappeared;
+        let label = d.date;
+        try {
+          const parts = d.date.split('-');
+          const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+          label = dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        } catch {}
+        return {
+          ...d,
+          label,
+          net,
+          appearedHeightPct: Math.max(12, Math.round((d.appeared / maxDailyFlux) * 100)),
+          disappearedHeightPct: Math.max(12, Math.round((d.disappeared / maxDailyFlux) * 100)),
+          isToday: d.date === todayLocalIso || d.date === todayUtcIso
+        };
+      });
+
+    const disappearedTodayCount = jobs.filter((j) => j.isDisappearedToday).length;
+    const netToday = appearedTodayCount - disappearedTodayCount;
 
     // Categories breakdown
     const categoryCounts = {};
@@ -605,6 +1052,34 @@ export default function App() {
     });
     const categoriesSorted = Object.entries(categoryCounts)
       .sort((a, b) => b[1] - a[1]);
+
+    // Job Types / Employment Type breakdown
+    const employmentTypeCounts = {
+      'Full Time': 0,
+      'Part Time': 0,
+      'Contractual': 0,
+      'Internship': 0
+    };
+    jobs.forEach((j) => {
+      const emp = j.employment_type || 'Full Time';
+      let matched = false;
+      for (const k of Object.keys(employmentTypeCounts)) {
+        if (emp.toLowerCase().includes(k.toLowerCase())) {
+          employmentTypeCounts[k] = (employmentTypeCounts[k] || 0) + 1;
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        employmentTypeCounts[emp] = (employmentTypeCounts[emp] || 0) + 1;
+      }
+    });
+
+    const workModeCounts = {
+      Remote: remote,
+      Onsite: onsite,
+      Hybrid: hybrid
+    };
 
     // Experience breakdown
     const experienceCounts = {
@@ -629,19 +1104,6 @@ export default function App() {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 16);
 
-    // Monthly breakdown simulation for chart
-    const chartBars = [
-      { month: 'Apr', total: 12, applied: 2, height: '40%' },
-      { month: 'May', total: 18, applied: 5, height: '55%' },
-      { month: 'Jun', total: 24, applied: 8, height: '70%' },
-      { month: 'Jul', total: 32, applied: 14, height: '85%', highlighted: true },
-      { month: 'Aug', total: 28, applied: 10, height: '75%' },
-      { month: 'Sep', total: total || 46, applied: applied, height: '100%' },
-      { month: 'Oct', total: 38, applied: 11, height: '60%' },
-      { month: 'Nov', total: 20, applied: 4, height: '35%' },
-      { month: 'Dec', total: 15, applied: 3, height: '25%' }
-    ];
-
     return {
       total,
       active,
@@ -649,17 +1111,24 @@ export default function App() {
       appliedRate,
       newRolesCount,
       appearedTodayCount,
+      disappearedTodayCount,
+      netToday,
       deadlineSoon,
       deadlinePassed,
+      delistedCount,
+      closingTodayCount,
+      closedCount,
       remote,
       onsite,
       hybrid,
       withEmail,
       withDirectApply,
+      dailyTimeline,
+      employmentTypeCounts,
+      workModeCounts,
       categoriesSorted,
       experienceCounts,
-      topSkills,
-      chartBars
+      topSkills
     };
   }, [jobs, newWithinDays]);
 
@@ -676,23 +1145,37 @@ export default function App() {
     return ['Internship / Trainee', 'Entry / Junior', 'Mid Level', 'Senior Level'];
   }, []);
 
+  // Dynamically group appeared dates present in dataset
+  const availableAppearedDates = useMemo(() => {
+    const counts = {};
+    jobs.forEach((j) => {
+      if (j.appearedDateIso) {
+        counts[j.appearedDateIso] = (counts[j.appearedDateIso] || 0) + 1;
+      }
+    });
+    return Object.entries(counts).sort((a, b) => b[0].localeCompare(a[0]));
+  }, [jobs]);
+
   // Filtered and Sorted Jobs
   const filteredJobs = useMemo(() => {
     return jobs
       .filter((job) => {
         // Tab Filter
-        if (activeTab === 'new_roles' && job.daysOld > newWithinDays) return false;
+        if (activeTab === 'today' && !job.isAppearedToday && job.daysOld !== 0) return false;
+        if (activeTab === 'new_roles' && !job.isAppearedToday && job.daysOld > newWithinDays) return false;
         if (activeTab === 'deadline_soon' && !job.isDeadlineSoon) return false;
-        if (activeTab === 'deadline_passed' && !job.isDeadlinePassed) return false;
+        if ((activeTab === 'deadline_passed' || activeTab === 'closed') && !job.isDeadlinePassed) return false;
         if (activeTab === 'applied' && !job.applied) return false;
 
-        // Quick Toggles: Hide Applied & Hide Passed
+        // Quick Toggles: Hide / Only Applied & Hide / Only Passed (Closed)
         if (hideApplied && job.applied) return false;
+        if (onlyApplied && !job.applied) return false;
         if (hidePassed && job.isDeadlinePassed) return false;
+        if (onlyPassed && !job.isDeadlinePassed) return false;
 
-        // Appeared Date Filter
-        if (appearedFilter === 'today' && job.daysOld !== 0) return false;
-        if (appearedFilter === '2026-09-08' && job.appearedDateIso !== '2026-09-08') return false;
+        // Appeared Date Filter (dynamic)
+        if (appearedFilter === 'today' && !job.isAppearedToday && job.daysOld !== 0) return false;
+        if (appearedFilter !== 'all' && appearedFilter !== 'today' && job.appearedDateIso !== appearedFilter) return false;
 
         // Search Query
         if (searchQuery.trim()) {
@@ -728,6 +1211,13 @@ export default function App() {
         // Secondary Filters
         if (modeFilter !== 'all' && job.remote_onsite !== modeFilter) return false;
         if (typeFilter !== 'all' && !job.employment_type?.toLowerCase().includes(typeFilter.toLowerCase())) return false;
+
+        // Daily Timeline Click Filter
+        if (selectedTimelineDate && job.appearedDateIso !== selectedTimelineDate && job.disappearedDateIso !== selectedTimelineDate) return false;
+
+        // Deadline Date Range Filtering
+        if (deadlineStartDate && (!job.deadline_iso || job.deadline_iso < deadlineStartDate)) return false;
+        if (deadlineEndDate && (!job.deadline_iso || job.deadline_iso > deadlineEndDate)) return false;
 
         return true;
       })
@@ -767,6 +1257,10 @@ export default function App() {
           const aDate = a.deadline_iso || '9999-99-99';
           const bDate = b.deadline_iso || '9999-99-99';
           result = aDate.localeCompare(bDate);
+        } else if (sortColumn === 'appeared') {
+          const aDate = a.appeard_datetime || a.appeared_datetime || '';
+          const bDate = b.appeard_datetime || b.appeared_datetime || '';
+          result = aDate.localeCompare(bDate);
         }
 
         return sortDirection === 'asc' ? result : -result;
@@ -776,7 +1270,9 @@ export default function App() {
     activeTab,
     newWithinDays,
     hideApplied,
+    onlyApplied,
     hidePassed,
+    onlyPassed,
     appearedFilter,
     searchQuery,
     categoryFilter,
@@ -785,6 +1281,9 @@ export default function App() {
     hasEmailFilter,
     modeFilter,
     typeFilter,
+    selectedTimelineDate,
+    deadlineStartDate,
+    deadlineEndDate,
     sortColumn,
     sortDirection
   ]);
@@ -891,13 +1390,19 @@ export default function App() {
               {[
                 { id: 'all', label: 'All Roles', count: stats.total },
                 {
+                  id: 'today',
+                  label: '✨ Appeared Today',
+                  count: stats.appearedTodayCount,
+                  dot: 'bg-emerald-500'
+                },
+                {
                   id: 'new_roles',
-                  label: newWithinDays === 0 ? 'New Today' : `New (≤${newWithinDays}d)`,
+                  label: `New (≤${newWithinDays}d)`,
                   count: stats.newRolesCount,
                   dot: 'bg-orange-500'
                 },
                 { id: 'deadline_soon', label: 'Closing Soon', count: stats.deadlineSoon, dot: 'bg-amber-500' },
-                { id: 'deadline_passed', label: 'Passed', count: stats.deadlinePassed, dot: 'bg-rose-500' },
+                { id: 'deadline_passed', label: stats.deadlinePassed > 0 ? `Passed (${stats.deadlinePassed})` : 'Closed / Delisted', count: stats.closedCount, dot: 'bg-rose-500' },
                 { id: 'applied', label: 'Applied', count: stats.applied }
               ].map((tab) => {
                 const isActive = activeTab === tab.id;
@@ -906,8 +1411,11 @@ export default function App() {
                     key={tab.id}
                     onClick={() => {
                       setActiveTab(tab.id);
-                      if (tab.id === 'new_roles' && newWithinDays === 0) setAppearedFilter('today');
-                      else setAppearedFilter('all');
+                      if (tab.id === 'today') {
+                        setAppearedFilter('today');
+                      } else {
+                        setAppearedFilter('all');
+                      }
                     }}
                     className={`px-3.5 py-1.5 rounded-full transition-all flex items-center gap-1.5 ${
                       isActive
@@ -974,17 +1482,59 @@ export default function App() {
                 {isDark ? <Sun className="size-4 text-amber-400" /> : <Moon className="size-4 text-[#141210]" />}
               </button>
 
-              {/* Force Refresh & Sync */}
+              {/* Sync Offline CSV with Browser Cache */}
+              <input
+                type="file"
+                ref={fileInputRef}
+                accept=".csv"
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files && e.target.files[0]) {
+                    handleSyncOfflineCsv(e.target.files[0]);
+                  }
+                }}
+              />
               <button
-                onClick={() => fetchJobs(true)}
-                className={`p-2 rounded-full border transition ${
+                type="button"
+                onClick={() => handleSyncOfflineCsv()}
+                disabled={isSyncing}
+                className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${
                   isDark
                     ? 'bg-[#1C1A17] hover:bg-[#2A2621] text-zinc-300 border-white/10'
-                    : 'bg-[#ECE5DA] hover:bg-[#E2DDD1] text-[#4A443B] hover:text-[#141210] border-[#D0C6B8]'
+                    : 'bg-[#ECE5DA] hover:bg-[#E2DDD1] text-[#141210] border-[#D0C6B8]'
                 }`}
-                title="Force refresh live database & update cache"
+                title="Import applied marks from jobs.csv into this browser's cookies. Right-click to upload a custom CSV."
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }}
               >
-                <RefreshCw className={`size-4 text-[#FF6B00] ${loading ? 'animate-spin' : ''}`} />
+                <FileSpreadsheet className="size-3.5 text-emerald-500" />
+                <span className="hidden sm:inline font-medium">Sync CSV</span>
+              </button>
+
+              {/* Realtime Supabase & CSV Sync Trigger */}
+              <button
+                type="button"
+                onClick={triggerRealtimeSync}
+                disabled={isSyncing}
+                className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition flex items-center gap-2 shadow-2xs ${
+                  isSyncing
+                    ? 'bg-orange-500/20 text-orange-600 border-orange-500/40'
+                    : isDark
+                    ? 'bg-[#1C1A17] hover:bg-[#2A2621] text-zinc-300 border-white/10'
+                    : 'bg-[#ECE5DA] hover:bg-[#E2DDD1] text-[#141210] border-[#D0C6B8]'
+                }`}
+                title={`Live synchronized with Supabase & CSV.\nLast synced: ${lastSyncTime}\nClick to force instant refresh.`}
+              >
+                <span className="relative flex size-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full size-2 bg-emerald-500" />
+                </span>
+                <RefreshCw className={`size-3.5 text-[#FF6B00] ${isSyncing ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline font-medium">
+                  {isSyncing ? 'Syncing...' : 'Realtime Sync'}
+                </span>
               </button>
             </div>
           </div>
@@ -996,40 +1546,97 @@ export default function App() {
             } border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs transition-colors`}
           >
             <div className="flex flex-wrap items-center gap-2 sm:gap-4 font-medium">
-              <span className="flex items-center gap-1.5 font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('all');
+                  setAppearedFilter('all');
+                }}
+                className="flex items-center gap-1.5 font-bold hover:text-[#FF6B00] transition cursor-pointer"
+                title="Click to view all opportunities"
+              >
                 <Briefcase className="size-3.5 text-[#FF6B00]" />
                 <span>{stats.total} Opportunities</span>
-              </span>
+              </button>
               <span className="opacity-30">|</span>
               <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
                 <TrendingUp className="size-3.5" />
                 <span>{stats.active} Active</span>
               </span>
               <span className="opacity-30">|</span>
-              <span className="flex items-center gap-1.5 text-[#5C554B] dark:text-zinc-400">
-                <Sparkles className="size-3.5 text-orange-500" />
-                <span>{stats.newRolesCount} New (≤{newWithinDays}d)</span>
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('today');
+                  setAppearedFilter('today');
+                  setSearchQuery('');
+                  setCategoryFilter('all');
+                  setExperienceFilter('all');
+                  setSelectedSkill('');
+                  setHasEmailFilter(false);
+                  setModeFilter('all');
+                  setTypeFilter('all');
+                }}
+                className="flex items-center gap-1.5 text-[#5C554B] dark:text-zinc-400 hover:text-[#FF6B00] transition cursor-pointer group"
+                title="Click to view all jobs discovered today"
+              >
+                <Sparkles className="size-3.5 text-orange-500 group-hover:scale-110 transition-transform" />
+                <span className="font-bold text-[#D95300] dark:text-orange-400">
+                  {stats.appearedTodayCount} Appeared Today
+                </span>
+                <span className="text-[10px] opacity-70">({stats.newRolesCount} ≤{newWithinDays}d)</span>
+              </button>
               <span className="opacity-30">|</span>
-              <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('deadline_soon');
+                  setAppearedFilter('all');
+                }}
+                className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 hover:text-[#FF6B00] transition cursor-pointer"
+                title="Click to view roles closing soon"
+              >
                 <Hourglass className="size-3.5" />
                 <span>{stats.deadlineSoon} Closing Soon</span>
-              </span>
+              </button>
               <span className="opacity-30">|</span>
-              <span className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('deadline_passed');
+                  setAppearedFilter('all');
+                }}
+                className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400 hover:text-[#FF6B00] transition cursor-pointer"
+                title={`${stats.deadlinePassed} deadlines expired, ${stats.delistedCount} delisted early`}
+              >
                 <CalendarX className="size-3.5" />
-                <span>{stats.deadlinePassed} Passed</span>
-              </span>
+                <span>{stats.closedCount} Closed ({stats.deadlinePassed} Expired · {stats.delistedCount} Delisted)</span>
+              </button>
               <span className="opacity-30">|</span>
-              <span className="flex items-center gap-1.5 text-[#FF6B00] font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('applied');
+                  setAppearedFilter('all');
+                }}
+                className="flex items-center gap-1.5 text-[#FF6B00] font-semibold hover:underline transition cursor-pointer"
+                title="Click to view applied roles"
+              >
                 <CheckCircle2 className="size-3.5" />
                 <span>{stats.applied} Applied ({stats.appliedRate}%)</span>
-              </span>
+              </button>
               <span className="opacity-30">|</span>
-              <span className="flex items-center gap-1.5 text-sky-600 dark:text-sky-400">
+              <button
+                type="button"
+                onClick={() => setHasEmailFilter((prev) => !prev)}
+                className={`flex items-center gap-1.5 ${
+                  hasEmailFilter ? 'text-[#FF6B00] font-bold' : 'text-sky-600 dark:text-sky-400'
+                } hover:underline transition cursor-pointer`}
+                title="Click to toggle HR email filter"
+              >
                 <Mail className="size-3.5" />
                 <span>{stats.withEmail} Direct Emails</span>
-              </span>
+              </button>
             </div>
 
             <div className="flex items-center gap-3">
@@ -1048,102 +1655,158 @@ export default function App() {
         {/* Collapsible Full Analytics Insights Deck */}
         {showAnalyticsDeck && (
           <div className="space-y-5 animate-in fade-in slide-in-from-top-4 duration-300">
-            {/* Top Analytics Row (Velocity Funnel + Positions Card) */}
+            {/* Top Analytics Row: Daily Job Velocity Timeline & Posts Lifecycle */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Card 1: Applications & Velocity */}
+              {/* Card 1: Daily Job Dynamics (Appeared vs Disappeared) */}
               <div
                 className={`lg:col-span-8 rounded-[24px] ${
                   isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
                 } border p-6 flex flex-col justify-between transition-colors`}
               >
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-4">
-                    <h3 className={`text-base font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#141210]'}`}>
-                      Application Velocity & Monthly Funnel
-                    </h3>
-                    <div className={`flex items-center gap-3 text-xs ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'}`}>
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-[#FF6B00]" />
-                        Live Roles ({stats.total})
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2.5">
+                      <TrendingUp className="size-5 text-[#FF6B00]" />
+                      <h3 className={`text-base font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#141210]'}`}>
+                        Daily Job Velocity: Appeared vs Disappeared
+                      </h3>
+                    </div>
+                    <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'}`}>
+                      Track real daily job appearance and disappearance flux. Click any date pillar to filter.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* Legend */}
+                    <div className={`flex items-center gap-3 text-xs px-3 py-1.5 rounded-full border ${
+                      isDark ? 'bg-[#1F1C19] border-white/10 text-zinc-300' : 'bg-[#ECE5DA] border-[#D0C6B8] text-[#4A443B]'
+                    }`}>
+                      <span className="flex items-center gap-1.5 font-medium">
+                        <span className="size-2.5 rounded-full bg-emerald-500 shadow-sm shadow-emerald-500/50" />
+                        Appeared (+{stats.appearedTodayCount} today)
                       </span>
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-[#141210] dark:bg-zinc-400" />
-                        Applied ({stats.applied})
+                      <span className="flex items-center gap-1.5 font-medium">
+                        <span className="size-2.5 rounded-full bg-rose-500 shadow-sm shadow-rose-500/50" />
+                        Disappeared (-{stats.disappearedTodayCount} today)
                       </span>
                     </div>
+
+                    {selectedTimelineDate && (
+                      <button
+                        onClick={() => setSelectedTimelineDate(null)}
+                        className="text-xs px-2.5 py-1 rounded-full bg-orange-500 text-white font-semibold flex items-center gap-1 hover:bg-orange-600 transition cursor-pointer"
+                        title="Clear date filter"
+                      >
+                        <span>Date: {selectedTimelineDate}</span>
+                        <X className="size-3" />
+                      </button>
+                    )}
                   </div>
-                  <span
-                    className={`text-xs ${
-                      isDark ? 'text-zinc-400 bg-[#1F1C19] border-white/10' : 'text-[#4A443B] bg-[#ECE5DA] border-[#D0C6B8]'
-                    } border rounded-full px-3 py-1 font-medium`}
-                  >
-                    Sep 2026
-                  </span>
                 </div>
 
-                {/* Vertical Pill Bar Chart */}
+                {/* Vertical Pill Bar Chart (Interactive Daily Flux Timeline) */}
                 <div className="relative pt-6 pb-2">
                   <div
-                    className={`absolute top-0 left-[58%] -translate-x-1/2 z-20 ${
-                      isDark ? 'bg-white text-black border-zinc-200' : 'bg-[#141210] text-white border-stone-700'
-                    } text-xs font-semibold rounded-xl px-3 py-1.5 shadow-2xl border flex flex-col items-start gap-0.5`}
+                    className={`flex items-end justify-between gap-2 h-48 px-2 overflow-x-auto pb-2 border-b scrollbar-thin ${
+                      isDark ? 'border-white/10' : 'border-[#D9D0C3]'
+                    }`}
                   >
-                    <span className={`text-[10px] font-mono ${isDark ? 'text-zinc-500' : 'text-stone-400'}`}>
-                      Sep, 2026
+                    {stats.dailyTimeline.map((item) => {
+                      const isSelected = selectedTimelineDate === item.date;
+                      return (
+                        <div
+                          key={item.date}
+                          onClick={() => setSelectedTimelineDate(isSelected ? null : item.date)}
+                          className={`flex-1 min-w-[54px] sm:min-w-[62px] flex flex-col items-center gap-2 group h-full justify-end cursor-pointer p-1.5 rounded-2xl transition-all ${
+                            isSelected
+                              ? 'bg-orange-500/15 ring-2 ring-[#FF6B00]'
+                              : isDark
+                              ? 'hover:bg-white/5'
+                              : 'hover:bg-stone-200/60'
+                          }`}
+                          title={`Click to filter jobs for ${item.label} (${item.date})\n+${item.appeared} Appeared\n-${item.disappeared} Disappeared\nNet: ${item.net >= 0 ? '+' : ''}${item.net}`}
+                        >
+                          {/* Net Delta Badge */}
+                          <span
+                            className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full ${
+                              item.net > 0
+                                ? 'text-emerald-500 bg-emerald-500/10'
+                                : item.net < 0
+                                ? 'text-rose-500 bg-rose-500/10'
+                                : isDark
+                                ? 'text-zinc-500 bg-zinc-800'
+                                : 'text-stone-500 bg-stone-200'
+                            }`}
+                          >
+                            {item.net >= 0 ? `+${item.net}` : item.net}
+                          </span>
+
+                          {/* Dual Paired Pillars: Appeared (Emerald) & Disappeared (Rose) */}
+                          <div className="flex items-end gap-1 h-32 w-full justify-center">
+                            {/* Appeared Bar */}
+                            <div
+                              className="w-2.5 sm:w-3 rounded-t-full bg-gradient-to-t from-emerald-600 to-emerald-400 shadow-sm transition-all duration-300 group-hover:brightness-125"
+                              style={{ height: `${item.appeared > 0 ? item.appearedHeightPct : 0}%` }}
+                              title={`+${item.appeared} appeared`}
+                            />
+                            {/* Disappeared Bar */}
+                            <div
+                              className="w-2.5 sm:w-3 rounded-t-full bg-gradient-to-t from-rose-600 to-rose-400 shadow-sm transition-all duration-300 group-hover:brightness-125"
+                              style={{ height: `${item.disappeared > 0 ? item.disappearedHeightPct : 0}%` }}
+                              title={`-${item.disappeared} disappeared`}
+                            />
+                          </div>
+
+                          {/* Date Label */}
+                          <span
+                            className={`text-[10px] font-medium tracking-tight whitespace-nowrap transition ${
+                              isSelected
+                                ? 'text-[#FF6B00] font-bold'
+                                : item.isToday
+                                ? isDark
+                                  ? 'text-white font-bold'
+                                  : 'text-stone-900 font-bold'
+                                : isDark
+                                ? 'text-zinc-400 group-hover:text-zinc-200'
+                                : 'text-[#5C554B] group-hover:text-[#141210]'
+                            }`}
+                          >
+                            {item.label}
+                            {item.isToday && <span className="text-emerald-500 ml-0.5">●</span>}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Bottom Timeline Summary Metrics */}
+                <div className={`mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs ${
+                  isDark ? 'border-white/5 text-zinc-400' : 'border-[#D9D0C3] text-[#5C554B]'
+                }`}>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="flex items-center gap-1 font-mono">
+                      <span className="font-semibold text-emerald-500">+{stats.appearedTodayCount}</span> appeared today
                     </span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="size-2 rounded-full bg-[#FF6B00]" /> {stats.total} Roles Live
+                    <span className="opacity-30">|</span>
+                    <span className="flex items-center gap-1 font-mono">
+                      <span className="font-semibold text-rose-500">-{stats.disappearedTodayCount}</span> disappeared today
                     </span>
-                    <span className={`flex items-center gap-1.5 ${isDark ? 'text-zinc-700' : 'text-stone-300'}`}>
-                      <span className="size-2 rounded-full bg-amber-400" /> {stats.applied} Applied ({stats.appliedRate}%)
+                    <span className="opacity-30">|</span>
+                    <span className="flex items-center gap-1 font-mono">
+                      <span className={`font-bold ${stats.netToday >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                        {stats.netToday >= 0 ? `+${stats.netToday}` : stats.netToday}
+                      </span> net velocity
                     </span>
                   </div>
 
-                  <div
-                    className={`flex items-end justify-between gap-3 h-44 px-2 border-b ${
-                      isDark ? 'border-white/5' : 'border-[#D9D0C3]'
-                    }`}
-                  >
-                    {stats.chartBars.map((bar, idx) => (
-                      <div key={idx} className="flex-1 flex flex-col items-center gap-2 group h-full justify-end">
-                        <div
-                          className="w-full max-w-[38px] rounded-full overflow-hidden transition-all duration-300 relative"
-                          style={{ height: bar.height }}
-                        >
-                          <div
-                            className={`w-full h-full rounded-full transition-all group-hover:brightness-125 ${
-                              bar.highlighted
-                                ? 'bg-gradient-to-t from-[#FF6B00] via-[#F97316] to-[#FDBA74] shadow-md shadow-orange-500/25'
-                                : isDark
-                                ? 'bg-gradient-to-t from-orange-950/70 via-orange-600/40 to-orange-500/20'
-                                : 'bg-gradient-to-t from-orange-600/60 via-orange-400/40 to-orange-300/20'
-                            }`}
-                            style={{
-                              backgroundImage:
-                                'repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(0,0,0,0.15) 4px, rgba(0,0,0,0.15) 8px)'
-                            }}
-                          />
-                        </div>
-                        <span
-                          className={`text-[11px] font-medium transition ${
-                            bar.highlighted
-                              ? isDark
-                                ? 'bg-white text-black rounded-full px-2 py-0.5 font-bold'
-                                : 'bg-[#141210] text-white rounded-full px-2 py-0.5 font-bold'
-                              : isDark
-                              ? 'text-zinc-500 group-hover:text-zinc-300'
-                              : 'text-[#5C554B] group-hover:text-[#141210]'
-                          }`}
-                        >
-                          {bar.month}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  <span className="text-[11px] font-medium">
+                    {selectedTimelineDate ? `Filtering on ${selectedTimelineDate}` : 'Showing all timeline dates'}
+                  </span>
                 </div>
               </div>
 
-              {/* Card 2: Conversion & Health Card */}
+              {/* Card 2: Posts Lifecycle & Realtime Cloud Sync */}
               <div
                 className={`lg:col-span-4 rounded-[24px] ${
                   isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
@@ -1152,30 +1815,38 @@ export default function App() {
                 <div>
                   <div className="flex items-center justify-between">
                     <span className={`text-xs font-semibold ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'} uppercase tracking-wider`}>
-                      Pipeline Health
+                      Posts Lifecycle
                     </span>
-                    <span className="text-xs text-[#FF6B00] flex items-center gap-1 font-mono font-bold">
-                      100% SOTA Verified
+                    <span className="text-xs text-emerald-500 flex items-center gap-1.5 font-mono font-bold">
+                      <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
+                      Live Sync Ready
                     </span>
                   </div>
-                  <div className="flex items-baseline gap-3 mt-3">
-                    <span className={`text-4xl font-black ${isDark ? 'text-white' : 'text-[#141210]'} tracking-tight`}>
-                      {stats.total}
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-500/10 text-orange-600 border border-orange-500/20 text-xs font-semibold">
+
+                  <div className="flex items-baseline justify-between mt-3">
+                    <div>
+                      <span className={`text-4xl font-black ${isDark ? 'text-white' : 'text-[#141210]'} tracking-tight`}>
+                        {stats.total}
+                      </span>
+                      <span className={`text-xs ml-2 ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'}`}>
+                        Total Posts Tracked
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 text-xs font-semibold">
                       <TrendingUp className="size-3" /> {stats.active} Active
                     </span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 mt-5">
+                {/* Posts Breakdown Grid */}
+                <div className="grid grid-cols-2 gap-2.5 my-4">
                   <div
                     className={`p-3 rounded-2xl ${
                       isDark ? 'bg-[#1F1C19] border-white/5' : 'bg-[#ECE5DA] border-[#D9D0C3]'
                     } border`}
                   >
                     <span className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'} font-medium`}>
-                      Direct Apply
+                      Direct Portals
                     </span>
                     <div className="flex items-center justify-between mt-1">
                       <span className="text-lg font-bold text-[#FF6B00]">{stats.withDirectApply}</span>
@@ -1191,114 +1862,249 @@ export default function App() {
                     } border`}
                   >
                     <span className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'} font-medium`}>
-                      Closing Soon (≤3d)
+                      Delisted / Archived
                     </span>
                     <div className="flex items-center justify-between mt-1">
-                      <span className="text-lg font-bold text-amber-500">{stats.deadlineSoon}</span>
-                      <span className="text-[10px] text-amber-600 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded-full">
-                        Urgent
+                      <span className="text-lg font-bold text-rose-500">{stats.delistedCount}</span>
+                      <span className="text-[10px] text-rose-600 font-bold bg-rose-500/10 px-1.5 py-0.5 rounded-full">
+                        Historical
                       </span>
                     </div>
                   </div>
                 </div>
 
+                {/* Realtime Sync Widget */}
                 <div
-                  className={`mt-3 p-3 rounded-2xl ${
+                  className={`p-3.5 rounded-2xl ${
                     isDark ? 'bg-[#1F1C19] border-white/5' : 'bg-[#ECE5DA] border-[#D9D0C3]'
-                  } border flex items-center justify-between`}
+                  } border space-y-2.5`}
                 >
-                  <div className="flex items-center gap-2">
-                    <Mail className="size-4 text-sky-500" />
-                    <span className={`text-xs ${isDark ? 'text-zinc-300' : 'text-[#4A443B]'} font-medium`}>
-                      Direct HR Contact Emails
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold flex items-center gap-1.5">
+                      <Database className="size-3.5 text-[#FF6B00]" />
+                      Realtime Sync Hub
+                    </span>
+                    <span className={`text-[10px] font-mono ${isDark ? 'text-zinc-500' : 'text-stone-500'}`}>
+                      Synced {lastSyncTime}
                     </span>
                   </div>
-                  <span
-                    className={`text-xs font-bold ${
-                      isDark ? 'text-white bg-sky-500/10 border-sky-500/20' : 'text-sky-800 bg-sky-100 border-sky-200'
-                    } px-2 py-0.5 rounded-full border`}
-                  >
-                    {stats.withEmail} roles
-                  </span>
+
+                  <div className="flex items-center justify-between text-[11px]">
+                    <div className="flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-emerald-500" />
+                      <span className={isDark ? 'text-zinc-300' : 'text-stone-700 font-medium'}>
+                        Supabase + CSV Live
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={triggerRealtimeSync}
+                      disabled={isSyncing}
+                      className="px-2.5 py-1 rounded-full bg-[#FF6B00] hover:bg-[#E05E00] text-white text-[11px] font-bold transition flex items-center gap-1 disabled:opacity-50 cursor-pointer shadow-xs"
+                      title="Sync realtime with CSV and Supabase"
+                    >
+                      <RefreshCw className={`size-3 ${isSyncing ? 'animate-spin' : ''}`} />
+                      <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
+                    </button>
+                  </div>
+
+                  {syncNotice && (
+                    <div className="text-[10px] font-medium text-emerald-500 bg-emerald-500/10 px-2 py-1 rounded-md animate-in fade-in">
+                      {syncNotice}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* Bottom Analytics Row (Categories + Experience + Skills) */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-              {/* Card 3: Categories Breakdown */}
+            {/* Bottom Analytics Row: 4 Specialized Cards (Job Types, Categories, Experience, Skills) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {/* Card 3: Job Types & Work Modes */}
               <div
-                className={`md:col-span-5 rounded-[24px] ${
+                className={`rounded-[24px] ${
                   isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
                 } border p-5 flex flex-col justify-between transition-colors`}
               >
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Layers className="size-4 text-[#FF6B00]" />
-                    <h4 className={`text-sm font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#141210]'}`}>
-                      Role Categories
-                    </h4>
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Briefcase className="size-4 text-[#FF6B00]" />
+                      <h4 className={`text-sm font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#141210]'}`}>
+                        Job Types & Modes
+                      </h4>
+                    </div>
+                    {(typeFilter !== 'all' || modeFilter !== 'all') && (
+                      <button
+                        onClick={() => {
+                          setTypeFilter('all');
+                          setModeFilter('all');
+                        }}
+                        className={`text-[11px] ${isDark ? 'text-zinc-400 hover:text-white' : 'text-[#5C554B] hover:text-[#141210]'} underline cursor-pointer`}
+                      >
+                        Reset
+                      </button>
+                    )}
                   </div>
-                  {categoryFilter !== 'all' && (
-                    <button
-                      onClick={() => setCategoryFilter('all')}
-                      className={`text-[11px] ${isDark ? 'text-zinc-400 hover:text-white' : 'text-[#5C554B] hover:text-[#141210]'} underline`}
-                    >
-                      Reset Filter
-                    </button>
-                  )}
+
+                  {/* Employment Types List */}
+                  <div className="space-y-1.5 my-2">
+                    <span className={`text-[10px] uppercase font-bold tracking-wider ${isDark ? 'text-zinc-500' : 'text-stone-500'}`}>
+                      Employment Type
+                    </span>
+                    {Object.entries(stats.employmentTypeCounts).map(([type, count]) => {
+                      const pct = Math.round((count / (stats.total || 1)) * 100);
+                      const isSelected = typeFilter.toLowerCase() === type.toLowerCase();
+                      return (
+                        <button
+                          key={type}
+                          onClick={() => setTypeFilter(isSelected ? 'all' : type)}
+                          className={`w-full p-2 rounded-xl border transition-all flex flex-col gap-1 text-left cursor-pointer ${
+                            isSelected
+                              ? 'bg-orange-500/15 border-orange-500 text-orange-600 font-bold'
+                              : isDark
+                              ? 'bg-[#1F1C19] border-white/5 hover:border-white/20 text-zinc-300'
+                              : 'bg-[#ECE5DA] border-[#D9D0C3] hover:border-stone-400 text-[#4A443B]'
+                          }`}
+                          title={`Click to filter by ${type}`}
+                        >
+                          <div className="flex items-center justify-between text-xs font-medium">
+                            <span className={isSelected ? (isDark ? 'text-white font-bold' : 'text-[#141210] font-bold') : ''}>
+                              {type}
+                            </span>
+                            <div className="flex items-center gap-1.5 font-mono">
+                              <span>{count}</span>
+                              <span className={`text-[10px] px-1 py-0.2 rounded-full ${
+                                isSelected ? 'bg-[#FF6B00] text-white' : isDark ? 'bg-white/10' : 'bg-[#D3CABB]'
+                              }`}>
+                                {pct}%
+                              </span>
+                            </div>
+                          </div>
+                          <div className={`w-full h-1 rounded-full overflow-hidden ${isDark ? 'bg-white/5' : 'bg-[#D8D0C3]'}`}>
+                            <div
+                              className={`h-full rounded-full ${isSelected ? 'bg-[#FF6B00]' : isDark ? 'bg-zinc-600' : 'bg-stone-500'}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <div className="space-y-2 my-2">
-                  {stats.categoriesSorted.map(([cat, count]) => {
-                    const pct = Math.round((count / (stats.total || 1)) * 100);
-                    const isSelected = categoryFilter === cat;
-                    return (
-                      <button
-                        key={cat}
-                        onClick={() => setCategoryFilter(isSelected ? 'all' : cat)}
-                        className={`w-full p-2.5 rounded-xl border transition-all flex flex-col gap-1 text-left ${
-                          isSelected
-                            ? 'bg-orange-500/15 border-orange-500 text-orange-600 font-bold'
-                            : isDark
-                            ? 'bg-[#1F1C19] border-white/5 hover:border-white/20 text-zinc-300'
-                            : 'bg-[#ECE5DA] border-[#D9D0C3] hover:border-stone-400 text-[#4A443B]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-xs font-medium">
-                          <span className={`font-semibold ${isSelected ? (isDark ? 'text-white' : 'text-[#141210]') : ''}`}>
-                            {cat}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <span className={`font-mono ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'}`}>{count} roles</span>
-                            <span
-                              className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                                isSelected
-                                  ? 'bg-[#FF6B00] text-white font-bold'
-                                  : isDark
-                                  ? 'bg-white/10 text-zinc-300'
-                                  : 'bg-[#D3CABB] text-[#141210]'
-                              }`}
-                            >
-                              {pct}%
-                            </span>
-                          </div>
-                        </div>
-                        <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-white/5' : 'bg-[#D8D0C3]'}`}>
-                          <div
-                            className={`h-full rounded-full ${isSelected ? 'bg-[#FF6B00]' : isDark ? 'bg-zinc-600' : 'bg-stone-500'}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </button>
-                    );
-                  })}
+                {/* Work Mode Toggle Pills */}
+                <div className={`mt-3 pt-2.5 border-t ${isDark ? 'border-white/5' : 'border-[#D9D0C3]'}`}>
+                  <span className={`text-[10px] uppercase font-bold tracking-wider block mb-2 ${isDark ? 'text-zinc-500' : 'text-stone-500'}`}>
+                    Work Mode
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {Object.entries(stats.workModeCounts).map(([mode, count]) => {
+                      const isSelected = modeFilter === mode;
+                      return (
+                        <button
+                          key={mode}
+                          onClick={() => setModeFilter(isSelected ? 'all' : mode)}
+                          className={`p-1.5 rounded-lg border text-center transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#FF6B00] text-white border-[#FF6B00] font-bold'
+                              : isDark
+                              ? 'bg-[#1F1C19] border-white/5 hover:border-white/20 text-zinc-300'
+                              : 'bg-[#ECE5DA] border-[#D9D0C3] hover:border-stone-400 text-[#4A443B]'
+                          }`}
+                          title={`Click to filter by ${mode}`}
+                        >
+                          <div className="text-[11px] font-semibold">{mode}</div>
+                          <div className="text-[10px] font-mono opacity-80">{count}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
-              {/* Card 4: Experience Level Breakdown */}
+              {/* Card 4: Role Categories */}
               <div
-                className={`md:col-span-3 rounded-[24px] ${
+                className={`rounded-[24px] ${
+                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
+                } border p-5 flex flex-col justify-between transition-colors`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Layers className="size-4 text-[#FF6B00]" />
+                      <h4 className={`text-sm font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#141210]'}`}>
+                        Role Categories
+                      </h4>
+                    </div>
+                    {categoryFilter !== 'all' && (
+                      <button
+                        onClick={() => setCategoryFilter('all')}
+                        className={`text-[11px] ${isDark ? 'text-zinc-400 hover:text-white' : 'text-[#5C554B] hover:text-[#141210]'} underline cursor-pointer`}
+                      >
+                        Reset Filter
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5 my-2 max-h-64 overflow-y-auto pr-1">
+                    {stats.categoriesSorted.map(([cat, count]) => {
+                      const pct = Math.round((count / (stats.total || 1)) * 100);
+                      const isSelected = categoryFilter === cat;
+                      return (
+                        <button
+                          key={cat}
+                          onClick={() => setCategoryFilter(isSelected ? 'all' : cat)}
+                          className={`w-full p-2 rounded-xl border transition-all flex flex-col gap-1 text-left cursor-pointer ${
+                            isSelected
+                              ? 'bg-orange-500/15 border-orange-500 text-orange-600 font-bold'
+                              : isDark
+                              ? 'bg-[#1F1C19] border-white/5 hover:border-white/20 text-zinc-300'
+                              : 'bg-[#ECE5DA] border-[#D9D0C3] hover:border-stone-400 text-[#4A443B]'
+                          }`}
+                          title={`Click to filter by ${cat}`}
+                        >
+                          <div className="flex items-center justify-between text-xs font-medium">
+                            <span className={`font-semibold ${isSelected ? (isDark ? 'text-white' : 'text-[#141210]') : ''}`}>
+                              {cat}
+                            </span>
+                            <div className="flex items-center gap-1.5 font-mono">
+                              <span>{count} roles</span>
+                              <span
+                                className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                                  isSelected
+                                    ? 'bg-[#FF6B00] text-white font-bold'
+                                    : isDark
+                                    ? 'bg-white/10 text-zinc-300'
+                                    : 'bg-[#D3CABB] text-[#141210]'
+                                }`}
+                              >
+                                {pct}%
+                              </span>
+                            </div>
+                          </div>
+                          <div className={`w-full h-1 rounded-full overflow-hidden ${isDark ? 'bg-white/5' : 'bg-[#D8D0C3]'}`}>
+                            <div
+                              className={`h-full rounded-full ${isSelected ? 'bg-[#FF6B00]' : isDark ? 'bg-zinc-600' : 'bg-stone-500'}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className={`mt-3 pt-2.5 border-t text-xs flex items-center justify-between ${
+                  isDark ? 'border-white/5 text-zinc-400' : 'border-[#D9D0C3] text-[#5C554B]'
+                }`}>
+                  <span>{stats.categoriesSorted.length} Categories</span>
+                  <span className="font-mono text-[#FF6B00] font-semibold">100% SOTA Verified</span>
+                </div>
+              </div>
+
+              {/* Card 5: Experience Levels */}
+              <div
+                className={`rounded-[24px] ${
                   isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
                 } border p-5 flex flex-col justify-between transition-colors`}
               >
@@ -1307,13 +2113,13 @@ export default function App() {
                     <div className="flex items-center gap-2">
                       <GraduationCap className="size-4 text-purple-400" />
                       <h4 className={`text-sm font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#141210]'}`}>
-                        Experience
+                        Experience Level
                       </h4>
                     </div>
                     {experienceFilter !== 'all' && (
                       <button
                         onClick={() => setExperienceFilter('all')}
-                        className={`text-[11px] ${isDark ? 'text-zinc-400 hover:text-white' : 'text-[#5C554B] hover:text-[#141210]'} underline`}
+                        className={`text-[11px] ${isDark ? 'text-zinc-400 hover:text-white' : 'text-[#5C554B] hover:text-[#141210]'} underline cursor-pointer`}
                       >
                         Reset
                       </button>
@@ -1323,11 +2129,12 @@ export default function App() {
                   <div className="space-y-2">
                     {Object.entries(stats.experienceCounts).map(([exp, count]) => {
                       const isSelected = experienceFilter === exp;
+                      const pct = Math.round((count / (stats.total || 1)) * 100);
                       return (
                         <button
                           key={exp}
                           onClick={() => setExperienceFilter(isSelected ? 'all' : exp)}
-                          className={`w-full p-2.5 rounded-xl border transition text-left flex items-center justify-between ${
+                          className={`w-full p-2.5 rounded-xl border transition text-left flex flex-col gap-1 cursor-pointer ${
                             isSelected
                               ? isDark
                                 ? 'bg-white/15 border-white text-white font-bold'
@@ -1336,15 +2143,18 @@ export default function App() {
                               ? 'bg-[#1F1C19] border-white/5 hover:border-white/15'
                               : 'bg-[#ECE5DA] border-[#D9D0C3] hover:border-stone-400'
                           }`}
+                          title={`Click to filter by ${exp}`}
                         >
-                          <span className="text-xs font-semibold">{exp}</span>
-                          <span
-                            className={`text-xs font-bold font-mono ${
-                              isSelected && !isDark ? 'text-white' : isDark ? 'text-white' : 'text-[#141210]'
-                            }`}
-                          >
-                            {count}
-                          </span>
+                          <div className="flex items-center justify-between text-xs font-semibold">
+                            <span>{exp}</span>
+                            <span className="font-mono">{count} ({pct}%)</span>
+                          </div>
+                          <div className={`w-full h-1 rounded-full overflow-hidden ${isDark ? 'bg-white/5' : 'bg-[#D8D0C3]'}`}>
+                            <div
+                              className={`h-full rounded-full ${isSelected ? 'bg-purple-500' : isDark ? 'bg-zinc-600' : 'bg-stone-500'}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
                         </button>
                       );
                     })}
@@ -1356,18 +2166,14 @@ export default function App() {
                     isDark ? 'bg-[#1F1C19] border-white/5' : 'bg-[#ECE5DA] border-[#D9D0C3]'
                   } border flex items-center justify-between text-xs`}
                 >
-                  <span className={isDark ? 'text-zinc-400' : 'text-[#5C554B]'}>Work Mode:</span>
-                  <div className="flex items-center gap-2 font-mono text-xs">
-                    <span className="text-emerald-600 font-semibold">{stats.remote} Rem</span>
-                    <span className="opacity-40">/</span>
-                    <span className="text-sky-600 font-semibold">{stats.onsite} Ons</span>
-                  </div>
+                  <span className={isDark ? 'text-zinc-400' : 'text-[#5C554B]'}>Direct HR Emails:</span>
+                  <span className="text-sky-600 font-bold font-mono">{stats.withEmail} roles</span>
                 </div>
               </div>
 
-              {/* Card 5: In-Demand Skills Leaderboard */}
+              {/* Card 6: In-Demand Skills Leaderboard */}
               <div
-                className={`md:col-span-4 rounded-[24px] ${
+                className={`rounded-[24px] ${
                   isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
                 } border p-5 flex flex-col justify-between transition-colors`}
               >
@@ -1382,27 +2188,28 @@ export default function App() {
                     {selectedSkill && (
                       <button
                         onClick={() => setSelectedSkill('')}
-                        className="text-[11px] text-orange-500 hover:underline flex items-center gap-1"
+                        className="text-[11px] text-orange-500 hover:underline flex items-center gap-1 cursor-pointer"
                       >
                         Clear: {selectedSkill} <X className="size-3" />
                       </button>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto pr-1">
+                  <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto pr-1">
                     {stats.topSkills.map(([skill, count]) => {
                       const isSelected = selectedSkill.toLowerCase() === skill.toLowerCase();
                       return (
                         <button
                           key={skill}
                           onClick={() => setSelectedSkill(isSelected ? '' : skill)}
-                          className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5 ${
+                          className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5 cursor-pointer ${
                             isSelected
                               ? 'bg-[#FF6B00] text-white font-bold border-[#FF6B00] shadow-sm'
                               : isDark
                               ? 'bg-[#1F1C19] border-white/10 text-zinc-300 hover:text-white'
                               : 'bg-[#ECE5DA] border-[#D0C6B8] text-[#4A443B] hover:text-[#141210] hover:bg-[#E2DDD1]'
                           }`}
+                          title={`Click to filter by skill: ${skill}`}
                         >
                           <span>{skill}</span>
                           <span
@@ -1428,7 +2235,7 @@ export default function App() {
                   } flex items-center justify-between text-xs`}
                 >
                   <span>Filter: {selectedSkill ? `"${selectedSkill}"` : 'None'}</span>
-                  <span className="text-[#FF6B00] font-semibold">100% Pure English</span>
+                  <span className="text-[#FF6B00] font-semibold">Realtime Verified</span>
                 </div>
               </div>
             </div>
@@ -1510,7 +2317,19 @@ export default function App() {
               {/* Appeared Date Filter Dropdown */}
               <select
                 value={appearedFilter}
-                onChange={(e) => setAppearedFilter(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAppearedFilter(val);
+                  if (val === 'today') {
+                    if (activeTab !== 'today' && activeTab !== 'all' && activeTab !== 'new_roles') {
+                      setActiveTab('all');
+                    }
+                  } else if (val !== 'all') {
+                    if (activeTab === 'deadline_passed' || activeTab === 'closed' || activeTab === 'applied') {
+                      setActiveTab('all');
+                    }
+                  }
+                }}
                 className={`px-3 py-1.5 rounded-full border text-xs font-semibold focus:outline-none focus:border-[#FF6B00] transition cursor-pointer ${
                   appearedFilter !== 'all'
                     ? 'border-[#FF6B00] text-[#D95300] bg-orange-500/10'
@@ -1522,8 +2341,91 @@ export default function App() {
               >
                 <option value="all">📅 All Dates ({stats.total})</option>
                 <option value="today">✨ Appeared Today ({stats.appearedTodayCount})</option>
-                <option value="2026-09-08">📆 Appeared 08 Sep (46)</option>
+                {availableAppearedDates.map(([isoDate, count]) => {
+                  const parts = isoDate.split('-');
+                  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                  const monthName = monthNames[parseInt(parts[1], 10) - 1] || parts[1];
+                  const isTodayBatch = isoDate === todayLocalIso || isoDate === todayUtcIso || (availableAppearedDates[0] && isoDate === availableAppearedDates[0][0] && count === stats.appearedTodayCount);
+                  const label = `${parts[2]} ${monthName}${isTodayBatch ? ' · Today' : ''}`;
+                  return (
+                    <option key={isoDate} value={isoDate}>
+                      📆 Appeared {label} ({count})
+                    </option>
+                  );
+                })}
               </select>
+
+              {/* Deadline Date Range Filter (Presets + From/To Pickers) */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {/* Preset Dropdown */}
+                <select
+                  value={deadlinePreset}
+                  onChange={(e) => handleDeadlinePresetChange(e.target.value)}
+                  className={`px-3 py-1.5 rounded-full border text-xs font-semibold focus:outline-none focus:border-[#FF6B00] transition cursor-pointer ${
+                    deadlineStartDate || deadlineEndDate
+                      ? 'border-[#FF6B00] text-[#D95300] bg-orange-500/10'
+                      : isDark
+                      ? 'bg-[#1F1C19] border-white/10 text-white'
+                      : 'bg-[#EBE5DB] border-[#D5CCC0] text-[#141210]'
+                  }`}
+                  title="Filter roles by application deadline presets or custom range"
+                >
+                  <option value="all">⏳ All Deadlines</option>
+                  <option value="today">⚡ Closing Today</option>
+                  <option value="urgent_3d">🚨 Next 3 Days (≤3d)</option>
+                  <option value="week_7d">📆 Next 7 Days (1 Wk)</option>
+                  <option value="fortnight_14d">📅 Next 14 Days (2 Wks)</option>
+                  <option value="month_30d">🗓️ Next 30 Days (1 Mo)</option>
+                  <option value="this_month">📅 This Month</option>
+                  <option value="next_month">📅 Next Month</option>
+                  <option value="custom">🎯 Custom Range...</option>
+                </select>
+
+                {/* Inline Date Range Picker */}
+                <div
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs transition ${
+                    deadlineStartDate || deadlineEndDate
+                      ? 'border-[#FF6B00] bg-orange-500/10 text-[#D95300]'
+                      : isDark
+                      ? 'bg-[#1F1C19] border-white/10 text-zinc-300'
+                      : 'bg-[#EBE5DB] border-[#D5CCC0] text-[#141210]'
+                  }`}
+                  title="Custom deadline range: select Start Date and/or End Date"
+                >
+                  <Calendar className={`size-3.5 ${deadlineStartDate || deadlineEndDate ? 'text-[#FF6B00]' : 'opacity-60'}`} />
+                  <span className={`text-[10px] uppercase font-bold ${isDark ? 'text-zinc-400' : 'text-stone-500'}`}>From</span>
+                  <input
+                    type="date"
+                    value={deadlineStartDate}
+                    onChange={(e) => handleCustomDeadlineChange('start', e.target.value)}
+                    className={`bg-transparent text-xs font-mono focus:outline-none cursor-pointer ${
+                      isDark ? 'text-white' : 'text-[#141210]'
+                    }`}
+                    title="Deadline range start date"
+                  />
+                  <span className={`text-[10px] font-bold ${isDark ? 'text-zinc-500' : 'text-stone-400'}`}>→</span>
+                  <span className={`text-[10px] uppercase font-bold ${isDark ? 'text-zinc-400' : 'text-stone-500'}`}>To</span>
+                  <input
+                    type="date"
+                    value={deadlineEndDate}
+                    onChange={(e) => handleCustomDeadlineChange('end', e.target.value)}
+                    className={`bg-transparent text-xs font-mono focus:outline-none cursor-pointer ${
+                      isDark ? 'text-white' : 'text-[#141210]'
+                    }`}
+                    title="Deadline range end date"
+                  />
+                  {(deadlineStartDate || deadlineEndDate) && (
+                    <button
+                      type="button"
+                      onClick={clearDeadlineFilter}
+                      className="ml-0.5 text-rose-500 hover:text-rose-600 p-0.5 rounded-full hover:bg-rose-500/10 transition cursor-pointer"
+                      title="Clear deadline date range"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
 
               {/* Category Dropdown */}
               <select
@@ -1583,8 +2485,14 @@ export default function App() {
               {/* Hide Applied Toggle Button */}
               <button
                 type="button"
-                onClick={() => setHideApplied((prev) => !prev)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 ${
+                onClick={() => {
+                  setHideApplied((prev) => {
+                    const next = !prev;
+                    if (next) setOnlyApplied(false);
+                    return next;
+                  });
+                }}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
                   hideApplied
                     ? 'bg-[#FF6B00] text-white border-[#FF6B00] shadow-xs'
                     : isDark
@@ -1597,11 +2505,40 @@ export default function App() {
                 <span>Hide Applied ({stats.applied})</span>
               </button>
 
+              {/* Invert Filter: Only Applied Toggle Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyApplied((prev) => {
+                    const next = !prev;
+                    if (next) setHideApplied(false);
+                    return next;
+                  });
+                }}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
+                  onlyApplied
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs ring-2 ring-emerald-500/20'
+                    : isDark
+                    ? 'bg-[#1F1C19] text-zinc-300 border-white/10 hover:text-white'
+                    : 'bg-[#EBE5DB] text-[#4A443B] border-[#D5CCC0] hover:text-[#141210]'
+                }`}
+                title="Invert filter: Show ONLY roles you marked as Applied"
+              >
+                {onlyApplied ? <CheckSquare className="size-3.5" /> : <CheckCircle2 className="size-3.5 opacity-60" />}
+                <span>Only Applied ({stats.applied})</span>
+              </button>
+
               {/* Hide Passed / Expired Toggle Button */}
               <button
                 type="button"
-                onClick={() => setHidePassed((prev) => !prev)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 ${
+                onClick={() => {
+                  setHidePassed((prev) => {
+                    const next = !prev;
+                    if (next) setOnlyPassed(false);
+                    return next;
+                  });
+                }}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
                   hidePassed
                     ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
                     : isDark
@@ -1611,7 +2548,30 @@ export default function App() {
                 title="Toggle to hide expired or delisted roles"
               >
                 {hidePassed ? <CheckSquare className="size-3.5" /> : <CalendarX className="size-3.5 opacity-60" />}
-                <span>Hide Passed ({stats.deadlinePassed})</span>
+                <span>Hide Closed ({stats.closedCount})</span>
+              </button>
+
+              {/* Invert Filter: Only Closed / Expired Toggle Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyPassed((prev) => {
+                    const next = !prev;
+                    if (next) setHidePassed(false);
+                    return next;
+                  });
+                }}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
+                  onlyPassed
+                    ? 'bg-rose-700 text-white border-rose-700 shadow-xs ring-2 ring-rose-500/20'
+                    : isDark
+                    ? 'bg-[#1F1C19] text-zinc-300 border-white/10 hover:text-white'
+                    : 'bg-[#EBE5DB] text-[#4A443B] border-[#D5CCC0] hover:text-[#141210]'
+                }`}
+                title="Invert filter of Hide Closed: Show ONLY closed (expired or delisted) roles"
+              >
+                {onlyPassed ? <CheckSquare className="size-3.5" /> : <Archive className="size-3.5 opacity-60" />}
+                <span>Only Closed ({stats.closedCount})</span>
               </button>
 
               {/* Has Direct Email Toggle Button */}
@@ -1638,11 +2598,115 @@ export default function App() {
               selectedSkill ||
               hasEmailFilter ||
               modeFilter !== 'all' ||
+              typeFilter !== 'all' ||
               appearedFilter !== 'all' ||
+              selectedTimelineDate ||
+              deadlineStartDate ||
+              deadlineEndDate ||
               hideApplied ||
+              onlyApplied ||
               hidePassed ||
+              onlyPassed ||
               searchQuery) && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {onlyPassed && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
+                    <Archive className="size-3" />
+                    Only Closed ({filteredJobs.length}/{stats.closedCount})
+                    <button
+                      type="button"
+                      onClick={() => setOnlyPassed(false)}
+                      className="ml-0.5 hover:text-rose-500 cursor-pointer"
+                      title="Clear only closed filter"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )}
+                {onlyApplied && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
+                    <CheckCircle2 className="size-3" />
+                    Only Applied ({filteredJobs.length}/{stats.applied})
+                    <button
+                      type="button"
+                      onClick={() => setOnlyApplied(false)}
+                      className="ml-0.5 hover:text-rose-500 cursor-pointer"
+                      title="Clear only applied filter"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )}
+                {selectedTimelineDate && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                    <Calendar className="size-3" />
+                    Timeline Date: {selectedTimelineDate}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTimelineDate(null)}
+                      className="ml-0.5 hover:text-rose-500 cursor-pointer"
+                      title="Clear timeline date filter"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )}
+                {(deadlineStartDate || deadlineEndDate) && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                    <Calendar className="size-3" />
+                    Deadline: {deadlineStartDate ? deadlineStartDate : '...'} → {deadlineEndDate ? deadlineEndDate : '...'} ({filteredJobs.length} roles)
+                    <button
+                      type="button"
+                      onClick={clearDeadlineFilter}
+                      className="ml-0.5 hover:text-rose-500 cursor-pointer"
+                      title="Clear deadline date range filter"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )}
+                {typeFilter !== 'all' && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-orange-500/15 text-orange-600 dark:text-orange-400 border border-orange-500/30">
+                    <Briefcase className="size-3" />
+                    Type: {typeFilter}
+                    <button
+                      type="button"
+                      onClick={() => setTypeFilter('all')}
+                      className="ml-0.5 hover:text-rose-500 cursor-pointer"
+                      title="Clear job type filter"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )}
+                {modeFilter !== 'all' && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30">
+                    <Globe className="size-3" />
+                    Mode: {modeFilter}
+                    <button
+                      type="button"
+                      onClick={() => setModeFilter('all')}
+                      className="ml-0.5 hover:text-rose-500 cursor-pointer"
+                      title="Clear work mode filter"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )}
+                {appearedFilter !== 'all' && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-orange-500/15 text-[#D95300] dark:text-orange-400 border border-orange-500/30">
+                    <Sparkles className="size-3" />
+                    {appearedFilter === 'today' ? `Appeared Today (${filteredJobs.length}/${stats.appearedTodayCount})` : `Date: ${appearedFilter}`}
+                    <button
+                      type="button"
+                      onClick={() => setAppearedFilter('all')}
+                      className="ml-0.5 hover:text-rose-500 cursor-pointer"
+                      title="Clear date filter"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )}
                 <button
                   onClick={() => {
                     setCategoryFilter('all');
@@ -1650,12 +2714,17 @@ export default function App() {
                     setSelectedSkill('');
                     setHasEmailFilter(false);
                     setModeFilter('all');
+                    setTypeFilter('all');
                     setAppearedFilter('all');
+                    setSelectedTimelineDate(null);
+                    clearDeadlineFilter();
                     setHideApplied(false);
+                    setOnlyApplied(false);
                     setHidePassed(false);
+                    setOnlyPassed(false);
                     setSearchQuery('');
                   }}
-                  className="text-[11px] text-rose-500 hover:underline font-semibold"
+                  className="text-[11px] text-rose-500 hover:underline font-semibold cursor-pointer"
                 >
                   Reset all
                 </button>
@@ -1695,11 +2764,46 @@ export default function App() {
             </div>
           </div>
 
-          {loading ? (
-            <div className="py-24 text-center space-y-3">
-              <RefreshCw className="size-8 text-[#FF6B00] animate-spin mx-auto" />
-              <p className={`text-sm ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'}`}>Loading live opportunities...</p>
+          {/* Active Filter Helper Banner when Appeared Today is Selected */}
+          {(activeTab === 'today' || appearedFilter === 'today') && (
+            <div
+              className={`px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs transition-colors ${
+                isDark ? 'bg-orange-500/10 border-orange-500/20 text-orange-200' : 'bg-orange-50 border-orange-200 text-orange-950'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Sparkles className="size-3.5 text-[#FF6B00] shrink-0" />
+                <span className="font-semibold">
+                  Showing {filteredJobs.length} of {stats.appearedTodayCount} roles discovered today
+                </span>
+                {filteredJobs.length < stats.appearedTodayCount && (
+                  <span className="text-[11px] opacity-75">
+                    ({stats.appearedTodayCount - filteredJobs.length} hidden by active filters or search)
+                  </span>
+                )}
+              </div>
+              {filteredJobs.length < stats.appearedTodayCount && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCategoryFilter('all');
+                    setExperienceFilter('all');
+                    setSelectedSkill('');
+                    setHasEmailFilter(false);
+                    setModeFilter('all');
+                    setTypeFilter('all');
+                  }}
+                  className="font-bold text-[#FF6B00] hover:underline cursor-pointer text-xs"
+                >
+                  Clear other filters to show all {stats.appearedTodayCount}
+                </button>
+              )}
             </div>
+          )}
+
+          {loading ? (
+            <TableSkeleton isDark={isDark} />
           ) : error ? (
             <div className="py-16 text-center space-y-3 px-4">
               <AlertCircle className="size-8 text-rose-400 mx-auto" />
@@ -1711,39 +2815,70 @@ export default function App() {
                 <Calendar className="size-6" />
               </div>
               <p className={`text-base font-bold ${isDark ? 'text-white' : 'text-[#141210]'}`}>
-                {activeTab === 'new_roles' || appearedFilter === 'today'
+                {activeTab === 'today' || appearedFilter === 'today'
+                  ? stats.appearedTodayCount > 0
+                    ? `${stats.appearedTodayCount} roles discovered today, but current filters are hiding them`
+                    : 'No roles found appearing today'
+                  : activeTab === 'new_roles'
                   ? `No roles found within ≤${newWithinDays} day(s)`
                   : 'No jobs match your selected filters'}
               </p>
               <p className={`text-xs max-w-md mx-auto leading-relaxed ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'}`}>
-                {activeTab === 'new_roles' || appearedFilter === 'today'
-                  ? `All active roles appeared on 08 Sep 2026. Increase the "New if ≤" threshold to 1 or more days to view them.`
+                {activeTab === 'today' || appearedFilter === 'today'
+                  ? stats.appearedTodayCount > 0
+                    ? `Click below to reset active category, experience, or search filters and view all ${stats.appearedTodayCount} roles that appeared today.`
+                    : `Increase the "New if ≤" threshold or switch to All Dates to view all roles.`
                   : 'Try switching tabs or clearing filters above to view active opportunities.'}
               </p>
               <div className="flex items-center justify-center gap-2 pt-2">
-                <button
-                  onClick={() => {
-                    updateNewWithinDays(1);
-                    setActiveTab('new_roles');
-                    setAppearedFilter('all');
-                  }}
-                  className="px-4 py-2 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white text-xs font-bold shadow-sm transition"
-                >
-                  Set New to ≤1 day (46 roles)
-                </button>
+                {(activeTab === 'today' || appearedFilter === 'today') && stats.appearedTodayCount > 0 ? (
+                  <button
+                    onClick={() => {
+                      setActiveTab('today');
+                      setAppearedFilter('today');
+                      setSearchQuery('');
+                      setCategoryFilter('all');
+                      setExperienceFilter('all');
+                      setSelectedSkill('');
+                      setHasEmailFilter(false);
+                      setModeFilter('all');
+                      setTypeFilter('all');
+                      setHideApplied(false);
+                      setOnlyApplied(false);
+                      setHidePassed(false);
+                      setOnlyPassed(false);
+                    }}
+                    className="px-4 py-2 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                  >
+                    View All {stats.appearedTodayCount} Roles Discovered Today
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      updateNewWithinDays(1);
+                      setActiveTab('new_roles');
+                      setAppearedFilter('all');
+                    }}
+                    className="px-4 py-2 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                  >
+                    View Roles ≤1 day ({stats.newRolesCount})
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     setActiveTab('all');
                     setAppearedFilter('all');
                     setHideApplied(false);
+                    setOnlyApplied(false);
                     setHidePassed(false);
+                    setOnlyPassed(false);
                     setCategoryFilter('all');
                     setExperienceFilter('all');
                     setSelectedSkill('');
                     setHasEmailFilter(false);
                     setSearchQuery('');
                   }}
-                  className={`px-4 py-2 rounded-full border text-xs font-medium transition ${
+                  className={`px-4 py-2 rounded-full border text-xs font-medium transition cursor-pointer ${
                     isDark ? 'border-white/10 hover:bg-white/5 text-zinc-300' : 'border-[#D5CCC0] hover:bg-[#EBE5DB] text-[#141210]'
                   }`}
                 >
@@ -1774,7 +2909,7 @@ export default function App() {
                 </thead>
                 <tbody className={`divide-y ${isDark ? 'divide-white/5' : 'divide-[#D9D0C3]/60'}`}>
                   {filteredJobs.map((job, rowIdx) => {
-                    const isNewBadge = job.daysOld <= newWithinDays;
+                    const isNewBadge = job.isAppearedToday || job.daysOld <= newWithinDays;
                     const isStriped = rowIdx % 2 === 1;
                     const companyTheme = getCompanyTheme(job.company, isDark);
                     const isOstad = isOstadLink(job.direct_apply_url);
@@ -1801,8 +2936,12 @@ export default function App() {
                           <div className="flex flex-col items-center justify-center gap-1">
                             <button
                               type="button"
-                              onClick={() => toggleApplied(job.live_url)}
-                              className={`inline-flex items-center justify-center p-1 rounded-lg transition ${
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                toggleApplied(job.live_url);
+                              }}
+                              className={`inline-flex items-center justify-center p-1 rounded-lg transition cursor-pointer ${
                                 isDark ? 'hover:bg-white/10' : 'hover:bg-[#DFD8CC]'
                               }`}
                               title={job.applied ? 'Mark as Unapplied' : 'Mark as Applied'}
@@ -1838,10 +2977,14 @@ export default function App() {
                               </button>
                               {isNewBadge && (
                                 <span
-                                  className="px-1.5 py-0.2 rounded-full text-[8px] font-bold bg-orange-500/15 text-[#D95300] dark:text-orange-400 border border-orange-500/25 shrink-0"
-                                  title={`Discovered ${job.daysOld} day(s) ago`}
+                                  className={`px-1.5 py-0.2 rounded-full text-[8px] font-bold border shrink-0 ${
+                                    job.isAppearedToday || job.daysOld === 0
+                                      ? 'bg-orange-500/20 text-[#D95300] dark:text-orange-300 border-orange-500/40 shadow-2xs font-mono'
+                                      : 'bg-orange-500/15 text-[#D95300] dark:text-orange-400 border-orange-500/25 font-mono'
+                                  }`}
+                                  title={`Discovered ${job.isAppearedToday || job.daysOld === 0 ? 'today' : `${job.daysOld} day(s) ago`}${job.appearedDateIso ? ` (${job.appearedDateIso})` : ''}`}
                                 >
-                                  {job.daysOld === 0 ? 'Today' : `${job.daysOld}d`}
+                                  {job.isAppearedToday || job.daysOld === 0 ? '✨ Today' : `${job.daysOld}d`}
                                 </span>
                               )}
                             </div>
@@ -1883,6 +3026,22 @@ export default function App() {
                                 <span className={`size-1.5 rounded-full shrink-0 ${companyTheme.dot}`} />
                                 <span className="truncate max-w-[140px]">{job.company || 'Confidential'}</span>
                               </button>
+                              {job.company && job.company !== 'Confidential' && (
+                                <a
+                                  href={getCompanySearchUrl(job.company)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className={`inline-flex items-center gap-1 w-fit px-1.5 py-0.5 rounded-md border text-[10px] font-semibold transition ${
+                                    isDark
+                                      ? 'border-white/10 hover:bg-white/10 text-zinc-400 hover:text-white'
+                                      : 'border-[#D0C6B8] hover:bg-[#DFD8CC] text-[#5C554B]'
+                                  }`}
+                                  title={`Search the web for ${job.company}`}
+                                >
+                                  <Building2 className="size-2.5" />
+                                  Search company
+                                </a>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -2019,15 +3178,19 @@ export default function App() {
                                 className="inline-flex items-center gap-1 text-[8.5px] font-bold text-rose-500 bg-rose-500/10 border border-rose-500/20 px-1.5 py-0.2 rounded-full"
                                 title={`Delisted from board at: ${job.disappeared_datetime}`}
                               >
-                                <CalendarX className="size-2.5" /> Delisted
+                                <CalendarX className="size-2.5" /> Delisted Early
                               </span>
-                            ) : job.isDeadlinePassed ? (
+                            ) : job.isPastDeadline ? (
                               <span className="inline-flex items-center gap-1 text-[8.5px] font-bold text-rose-500 bg-rose-500/10 border border-rose-500/20 px-1.5 py-0.2 rounded-full">
-                                <CalendarX className="size-2.5" /> Expired
+                                <CalendarX className="size-2.5" /> Deadline Passed
+                              </span>
+                            ) : job.isClosingToday ? (
+                              <span className="inline-flex items-center gap-1 text-[8.5px] font-bold text-rose-600 bg-rose-600/10 border border-rose-600/20 px-1.5 py-0.2 rounded-full">
+                                <Hourglass className="size-2.5" /> Closes Today
                               </span>
                             ) : job.isDeadlineSoon ? (
                               <span className="inline-flex items-center gap-1 text-[8.5px] font-bold text-amber-500 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.2 rounded-full">
-                                <Hourglass className="size-2.5" /> Soon (≤3d)
+                                <Hourglass className="size-2.5" /> Soon ({job.deadlineDiffDays}d)
                               </span>
                             ) : (
                               <span className={`text-[8.5px] ${isDark ? 'text-zinc-500' : 'text-[#787064]'}`}>Active</span>
@@ -2035,38 +3198,88 @@ export default function App() {
                           </div>
                         </td>
 
-                        {/* Column 9: Actions (AUTO SEARCH IF OSTAD LINK, REMOVED PORTAL LINK BTN) */}
-                        <td className="px-3 py-3 text-right whitespace-nowrap align-middle w-[145px] min-w-[140px]">
+                        {/* Column 9: Actions (Direct Apply / Email Apply / Ostad Apply) */}
+                        <td className="px-3 py-3 text-right whitespace-nowrap align-middle w-[150px] min-w-[145px]">
                           <div className="flex flex-col items-end justify-center gap-1.5">
-                            {/* Row 1: Primary Action (Auto Search if Ostad, else Direct Apply) + Targeted JD */}
+                            {/* Row 1: Primary Action + Targeted JD */}
                             <div className="flex items-center gap-1 justify-end">
-                              {isOstad ? (
-                                /* When apply link is from Ostad, use Auto Search instead */
+                              {job.direct_apply_url && job.direct_apply_url.startsWith('mailto:') ? (
+                                /* Direct Email Application */
                                 <a
-                                  href={`https://www.google.com/search?q=${encodeURIComponent(
-                                    `${job.title} ${job.company}`
-                                  )}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white transition text-[10px] font-bold shadow-xs shadow-orange-500/20 active:scale-95"
-                                  title={`Ostad internal posting: Auto search online for: "${job.title} ${job.company}"`}
+                                  href={job.direct_apply_url}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    markAsApplied(job.live_url);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-500 text-white transition text-[10px] font-bold shadow-xs shadow-sky-500/20 active:scale-95"
+                                  title={`Send application email to: ${job.email || job.direct_apply_url.replace('mailto:', '')} (Auto-marks as Applied)`}
                                 >
-                                  <Search className="size-2.5 text-white" />
-                                  Auto Search
+                                  <Mail className="size-2.5 text-white" />
+                                  Email Apply
                                 </a>
-                              ) : (
-                                /* External Direct Apply */
+                              ) : !isOstad ? (
+                                /* External Web Direct Apply */
                                 <a
                                   href={job.direct_apply_url}
                                   target="_blank"
                                   rel="noreferrer"
-                                  onClick={() => markAsApplied(job.live_url)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    markAsApplied(job.live_url);
+                                  }}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white transition text-[10px] font-bold shadow-xs shadow-orange-500/20 active:scale-95"
                                   title={`Direct application link: ${job.direct_apply_url} (Auto-marks as Applied)`}
                                 >
                                   Direct Apply
                                   <ArrowUpRight className="size-2.5 text-white" />
                                 </a>
+                              ) : job.email ? (
+                                /* Ostad role with detected contact email */
+                                <a
+                                  href={`mailto:${job.email}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    markAsApplied(job.live_url);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-500 text-white transition text-[10px] font-bold shadow-xs shadow-sky-500/20 active:scale-95"
+                                  title={`Email application to ${job.email} (Auto-marks as Applied)`}
+                                >
+                                  <Mail className="size-2.5 text-white" />
+                                  Email Apply
+                                </a>
+                              ) : (
+                                /* Native Ostad Apply + Quick Search */
+                                <div className="inline-flex items-center gap-1">
+                                  <a
+                                    href={job.live_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      markAsApplied(job.live_url);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white transition text-[10px] font-bold shadow-xs shadow-orange-500/20 active:scale-95"
+                                    title="Open Ostad to apply with your Ostad profile/CV"
+                                  >
+                                    Ostad Apply
+                                    <ArrowUpRight className="size-2.5 text-white" />
+                                  </a>
+                                  <a
+                                    href={`https://www.google.com/search?q=${encodeURIComponent(
+                                      `${job.title} ${job.company}`
+                                    )}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className={`p-1 rounded-full border transition ${
+                                      isDark
+                                        ? 'border-white/10 hover:bg-white/10 text-zinc-400 hover:text-white'
+                                        : 'border-[#D0C6B8] hover:bg-[#DFD8CC] text-[#5C554B]'
+                                    }`}
+                                    title={`Search Google for "${job.title} ${job.company}"`}
+                                  >
+                                    <Search className="size-2.5" />
+                                  </a>
+                                </div>
                               )}
 
                               {/* Targeted JD Button */}
@@ -2178,6 +3391,22 @@ export default function App() {
                       <span className={`size-1.5 rounded-full ${getCompanyTheme(selectedJd.company, isDark).dot}`} />
                       {selectedJd.company}
                     </span>
+                    {selectedJd.company && selectedJd.company !== 'Confidential' && (
+                      <a
+                        href={getCompanySearchUrl(selectedJd.company)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold transition ${
+                          isDark
+                            ? 'border-white/10 hover:bg-white/10 text-zinc-300 hover:text-white'
+                            : 'border-[#D0C6B8] hover:bg-[#DFD8CC] text-[#4A443B]'
+                        }`}
+                        title={`Search the web for ${selectedJd.company}`}
+                      >
+                        <Search className="size-3" />
+                        Search company
+                      </a>
+                    )}
                     {selectedJd.salary && selectedJd.salary !== 'Not specified' && (
                       <span className="font-mono">💰 {selectedJd.salary}</span>
                     )}
@@ -2231,8 +3460,13 @@ export default function App() {
             >
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => toggleApplied(selectedJd.live_url)}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition ${
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggleApplied(selectedJd.live_url);
+                  }}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
                     selectedJd.applied
                       ? 'bg-[#FF6B00] text-white shadow-lg shadow-orange-500/20 font-bold'
                       : isDark
@@ -2269,32 +3503,80 @@ export default function App() {
                   {copiedJd ? 'Copied' : 'Copy JD'}
                 </button>
 
-                {/* If Ostad, primary action is Auto Search, else Direct Apply */}
-                {isOstadLink(selectedJd.direct_apply_url) ? (
+                {/* Action Buttons: Email Apply / Direct Apply / Ostad Apply */}
+                {selectedJd.direct_apply_url && selectedJd.direct_apply_url.startsWith('mailto:') ? (
                   <a
-                    href={`https://www.google.com/search?q=${encodeURIComponent(
-                      `${selectedJd.title} ${selectedJd.company}`
-                    )}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF6B00] text-white hover:bg-[#E55F00] transition shadow-md shadow-orange-500/20 active:scale-95"
-                    title="Auto search web for role and company"
+                    href={selectedJd.direct_apply_url}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      markAsApplied(selectedJd.live_url);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white transition shadow-md shadow-sky-500/20 active:scale-95"
+                    title={`Send application email to: ${selectedJd.email || selectedJd.direct_apply_url.replace('mailto:', '')}`}
                   >
-                    <Search className="size-3.5 text-white" />
-                    Auto Search
+                    <Mail className="size-3.5" />
+                    Email Apply
                   </a>
-                ) : (
+                ) : !isOstadLink(selectedJd.direct_apply_url) ? (
                   <a
                     href={selectedJd.direct_apply_url}
                     target="_blank"
                     rel="noreferrer"
-                    onClick={() => markAsApplied(selectedJd.live_url)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      markAsApplied(selectedJd.live_url);
+                    }}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF6B00] text-white hover:bg-[#E55F00] transition shadow-md shadow-orange-500/20 active:scale-95"
                     title="Open direct apply and mark role as Applied"
                   >
                     Direct Apply
                     <ArrowUpRight className="size-3.5" />
                   </a>
+                ) : selectedJd.email ? (
+                  <a
+                    href={`mailto:${selectedJd.email}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      markAsApplied(selectedJd.live_url);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white transition shadow-md shadow-sky-500/20 active:scale-95"
+                    title={`Send application email to ${selectedJd.email}`}
+                  >
+                    <Mail className="size-3.5" />
+                    Email Apply
+                  </a>
+                ) : (
+                  <div className="inline-flex items-center gap-2">
+                    <a
+                      href={selectedJd.live_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        markAsApplied(selectedJd.live_url);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF6B00] text-white hover:bg-[#E55F00] transition shadow-md shadow-orange-500/20 active:scale-95"
+                      title="Open Ostad to apply with your Ostad profile/CV"
+                    >
+                      Ostad Apply
+                      <ArrowUpRight className="size-3.5" />
+                    </a>
+                    <a
+                      href={`https://www.google.com/search?q=${encodeURIComponent(
+                        `${selectedJd.title} ${selectedJd.company}`
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`p-2 rounded-full border transition ${
+                        isDark
+                          ? 'border-white/10 hover:bg-white/10 text-zinc-400 hover:text-white'
+                          : 'border-[#D0C6B8] hover:bg-[#DFD8CC] text-[#5C554B]'
+                      }`}
+                      title="Auto search web for role and company"
+                    >
+                      <Search className="size-3.5" />
+                    </a>
+                  </div>
                 )}
               </div>
             </div>
@@ -2326,9 +3608,18 @@ export default function App() {
       <footer
         className={`border-t ${
           isDark ? 'border-white/5 text-zinc-600' : 'border-[#D9D0C3] text-[#787064]'
-        } py-5 text-center text-xs transition-colors`}
+        } py-6 text-center text-xs transition-colors`}
       >
-        NextRole · Pure English SOTA Job Analytics Engine · Powerful Local-First Cache · Cloud Synced
+        <p
+          lang="bn"
+          className={`text-sm font-semibold tracking-wide ${isDark ? 'text-zinc-300' : 'text-[#3A342C]'}`}
+          style={{ fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', 'Nirmala UI', system-ui, sans-serif" }}
+        >
+          ভালোবাসা অবিরাম - NEHAL <span className="nr-heart" aria-label="love">💖</span>
+        </p>
+        <p className="mt-1.5">
+          NextRole · Jobs from the cloud catalog · Your progress stays in this browser's cookies
+        </p>
       </footer>
     </div>
   );
