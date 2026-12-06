@@ -1,0 +1,17 @@
+# Never upload local secrets or scraper workspace to Vercel
+.env
+.env.*
+*.local
+.claude/
+logs/
+__pycache__/
+*.py
+*.pyc
+*.bat
+*.ps1
+/jds/
+/jobs.csv
+jobs_backup_*.csv
+prompt.txt
+capture_showcase.py
+dist/
