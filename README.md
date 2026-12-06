@@ -1,6 +1,7 @@
 # 🎯 NextRole · SOTA Job Analytics & Application Tracker
 
-[![Vercel Deployment](https://img.shields.io/badge/Deploy-Vercel-black?style=for-the-badge&logo=vercel)](https://vercel.com)
+[![Live on Vercel](https://img.shields.io/badge/Live-rolenext.vercel.app-black?style=for-the-badge&logo=vercel)](https://rolenext.vercel.app)
+[![Deploy to GitHub Pages](https://github.com/ranehal/NextRole/actions/workflows/deploy.yml/badge.svg)](https://github.com/ranehal/NextRole/actions/workflows/deploy.yml)
 [![Supabase Database](https://img.shields.io/badge/Database-Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com)
 [![React 18](https://img.shields.io/badge/Frontend-React_18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
 [![Vite 6](https://img.shields.io/badge/Bundler-Vite_6-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev)
@@ -8,6 +9,10 @@
 [![Security Hardened](https://img.shields.io/badge/Security-Cyberattack_Proof-blueviolet?style=for-the-badge&logo=shield)](vercel.json)
 
 A state-of-the-art Job Analytics and Application Tracking platform engineered for modern tech job portals and recruitment ecosystems. Features a local-first reactive UI built with **React 18 + Vite 6 + Tailwind CSS**, cloud persistence via **Supabase**, and production-ready, cyberattack-proof deployment on **Vercel** and **GitHub Pages**.
+
+**🔗 Live app:** https://rolenext.vercel.app &nbsp;·&nbsp; **Mirror (GitHub Pages):** https://ranehal.github.io/NextRole/
+
+> **Privacy model:** the database stores **job listings only**. Your progress (which roles you applied to) is kept **only in your own browser's cookies** — compact hashed tokens, never uploaded, never shared across browsers.
 
 Following **YAGNI** principles, local-first performance, zero-signup cookie persistence, and **one-liner operational simplicity**.
 
@@ -24,8 +29,8 @@ Following **YAGNI** principles, local-first performance, zero-signup cookie pers
   - **Fetch Once (Don't Fetch Same Twice)**: Once data is fetched, the app operates completely local-first without redundant network roundtrips.
   - **Targeted JD Description Cache**: Full job descriptions are cached locally upon first read, opening instantly on subsequent views.
   - **Full State & Filter Memory**: Automatically preserves theme, custom freshness day thresholds, active tab, search queries, category filters, experience levels, selected skills, work modes, and sort directions across browser restarts.
-  - **Strictly Browser-Cache Dependent Progress**: Checkbox progress and applied marks are strictly isolated in `localStorage` per browser/person (`job_analytics_applied_v2`). Completely eliminates 4KB cookie header limits, stops HTTP 431 errors, and guarantees private application tracking without cross-user interference.
-  - **Offline CSV Sync Engine**: Edits made directly to `jobs.csv` offline (e.g. marking applied roles, modifying fields in Excel/VS Code) automatically sync via Vite watcher to `public/jobs.csv` and `public/jobs.json`, and are merged directly into the browser's persistent cache with 1-click or auto-sync.
+  - **Cookie-Only, Browser-Isolated Progress**: Applied marks live only in first-party cookies (`nr_p0`…`nr_p3`) as compact 7-char FNV-1a hashes of each job URL (~550 roles per cookie), so headers stay tiny (no HTTP 431) and nothing personal is ever sent to the database.
+  - **Offline CSV Sync Engine**: Edits made to `jobs.csv` sync via the Vite watcher to `public/jobs.csv` / `public/jobs.json` (with the `applied` column stripped). The "Sync CSV" button is an explicit import of your own applied marks into *this* browser's cookies.
 - 🛡️ **Vercel Push Ready & Cyberattack-Proof**:
   - **Payload Validation & Sanitization**: Strict URL validation, boolean enforcement, and payload size bounds prevent XSS, prototype pollution, and SQL/parameter injection.
   - **Strict HTTP Security Headers**: Hardened in `vercel.json` with Content Security Policy (CSP), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security` (HSTS), and restrictive `Permissions-Policy`.
@@ -58,7 +63,7 @@ Following **YAGNI** principles, local-first performance, zero-signup cookie pers
    - Scraped job listings (`title`, `company`, `salary`, `deadline`, `skills`, `jds`) are uploaded and pushed to Supabase.
    - Supabase serves as the centralized, shared job directory for all visitors and builds.
 2. **Progress & Checkboxes (Browser Cache per Person)**:
-   - Checkbox marks (`applied: true/false`), applied percentages, and custom filters are strictly stored in `localStorage` per browser of each person.
+   - Checkbox marks and applied percentages are stored only in this browser's cookies; filters/settings use `localStorage`.
    - Individual checkbox clicks do not mutate Supabase records or pollute other users' sessions.
 3. **Offline CSV Sync Engine**:
    - Edits made to `jobs.csv` offline are automatically tracked by Vite dev middleware, synced to `public/jobs.csv` and `public/jobs.json`, and merged into the browser cache.
@@ -69,7 +74,7 @@ Following **YAGNI** principles, local-first performance, zero-signup cookie pers
 | **Frontend UI** | React 18, Vite 6, Tailwind CSS | Ultra-fast dashboard, responsive data table, real-time search, filters, and JD slide-over drawer |
 | **Progress Cache** | `src/cache.js` (`localStorage`) | Isolated, per-browser application tracking, zero cookie bloat, zero auto-refreshes |
 | **Cloud Database** | [Supabase](https://supabase.com) PostgreSQL | Centralized public repository of job listings, taxonomies, and discovery timestamps |
-| **Offline CSV Sync** | PapaParse + Vite Watcher | Detects offline edits in `jobs.csv` and merges applied states into browser cache |
+| **Offline CSV Sync** | PapaParse + Vite Watcher | Keeps public listings fresh; optional manual import of applied marks into cookies |
 | **Deployment** | Vercel / GitHub Pages | Static hosting with SPA routing and edge security headers |
 
 ---
@@ -149,7 +154,6 @@ To initialize or verify your table, run this SQL in your Supabase SQL Editor:
 ```sql
 CREATE TABLE IF NOT EXISTS public.jobs (
     live_url text PRIMARY KEY,
-    applied boolean DEFAULT false,
     title text,
     company text,
     appeard_datetime text,
@@ -237,3 +241,7 @@ NextRole classifies experience requirements using a **6-stage hierarchical decis
 ## 📄 License
 
 MIT License. Engineered with pride for developers and job seekers everywhere.
+
+---
+
+<p align="center">ভালোবাসা অবিরাম - NEHAL 💖</p>

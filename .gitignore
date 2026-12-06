@@ -10,8 +10,7 @@ dist-ssr/
 *.pem
 *.key
 
-# Backend & API folders
-api/
+# Serverless API (api/) IS tracked: it holds no secrets, keys come from env vars.
 
 # Exclude backend scripts, datasets, and raw scrape files
 *.py
