@@ -37,3 +37,37 @@
   -ms-overflow-style: none;  /* IE and Edge */
   scrollbar-width: none;  /* Firefox */
 }
+
+/* Skeleton rows resolve top to bottom, then breathe gently */
+@keyframes nr-skeleton-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes nr-skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.nr-skeleton-row {
+  animation: nr-skeleton-in 0.35s cubic-bezier(0.2, 0, 0, 1) both,
+    nr-skeleton-pulse 1.6s ease-in-out 0.4s infinite;
+}
+
+/* Respect users who ask for less motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Footer heart: a slow, quiet beat */
+@keyframes nr-heartbeat {
+  0%, 60%, 100% { transform: scale(1); }
+  30% { transform: scale(1.18); }
+}
+.nr-heart {
+  display: inline-block;
+  animation: nr-heartbeat 2.4s ease-in-out infinite;
+}
