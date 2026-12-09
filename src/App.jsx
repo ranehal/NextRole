@@ -3054,9 +3054,9 @@ export default function App() {
                                       markAsApplied(job.live_url);
                                     }}
                                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white transition text-[10px] font-bold shadow-xs shadow-orange-500/20 active:scale-95"
-                                    title="Open Ostad to apply with your Ostad profile/CV"
+                                    title="Open the original posting to apply"
                                   >
-                                    Ostad Apply
+                                    Apply
                                     <ArrowUpRight className="size-2.5 text-white" />
                                   </a>
                                   <a
@@ -3358,9 +3358,9 @@ export default function App() {
                         markAsApplied(selectedJd.live_url);
                       }}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF6B00] text-white hover:bg-[#E55F00] transition shadow-md shadow-orange-500/20 active:scale-95"
-                      title="Open Ostad to apply with your Ostad profile/CV"
+                      title="Open the original posting to apply"
                     >
-                      Ostad Apply
+                      Apply
                       <ArrowUpRight className="size-3.5" />
                     </a>
                     <a
