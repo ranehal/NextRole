@@ -65,6 +65,14 @@ function Write-Ok([string]$text) { Write-Host "[+] $text" -ForegroundColor Green
 function Write-Note([string]$text) { Write-Host "[*] $text" -ForegroundColor Gray }
 function Write-Warn([string]$text) { Write-Host "[!] $text" -ForegroundColor Yellow }
 function Write-Err([string]$text) { Write-Host "[x] $text" -ForegroundColor Red }
+# Relay one line of native-program output (stdout string or stderr record).
+function Write-NativeLine($line) {
+    if ($line -is [System.Management.Automation.ErrorRecord]) {
+        Write-Host $line.Exception.Message
+    } else {
+        Write-Host ([string]$line)
+    }
+}
 
 function Test-PythonImports {
     param([string]$Exe, [string[]]$Prefix)
@@ -190,6 +198,7 @@ function Test-PortInUse {
 }
 
 $exitCode = 0
+$deployResult = 'not run'
 $scrapeOk = $true
 $scrapeSkipped = $false
 $dashboardUrl = $null
@@ -223,8 +232,17 @@ try {
         if ($python.Prefix) { $scrapeCli += $python.Prefix }
         $scrapeCli += 'scrape.py'
         Write-Note 'Chrome will open if needed. If Ostad asks you to sign in, do it in that window.'
-        & $python.Exe @scrapeCli
-        $scrapeExit = $LASTEXITCODE
+        # Windows PowerShell's transcript misses native-program output, so relay
+        # every scraper line through Write-Host. Stderr arrives as error records:
+        # keep them non-terminating while the scraper runs.
+        $prevPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $python.Exe @scrapeCli 2>&1 | ForEach-Object { Write-NativeLine $_ }
+            $scrapeExit = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevPreference
+        }
         if ($scrapeExit -eq 0) {
             Write-Ok 'Scrape completed.'
         } else {
@@ -235,22 +253,37 @@ try {
     }
 
     # ---------------------------------------------------------------- Deploy
-    if ($Deploy) {
+    if ($Deploy -and -not $scrapeOk) {
+        Write-Section 'Step 3/4 - Deployment'
+        Write-Warn 'Skipped: the scrape failed, so there is no fresh data to publish.'
+        $deployResult = 'skipped (scrape failed)'
+    } elseif ($Deploy) {
         Write-Section 'Step 3/4 - Deploying to Vercel production'
         $npx = Get-Command npx.cmd -ErrorAction SilentlyContinue
         if (-not $npx) {
             Write-Warn 'npx was not found; skipping deployment.'
+            $deployResult = 'skipped (npx not found)'
         } else {
-            & $npx.Source --no-install vercel --prod --yes
-            if ($LASTEXITCODE -eq 0) {
-                Write-Ok 'Production deployment completed.'
+            $prevPreference = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                & $npx.Source --no-install vercel --prod --yes 2>&1 | ForEach-Object { Write-NativeLine $_ }
+                $deployExit = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $prevPreference
+            }
+            if ($deployExit -eq 0) {
+                Write-Ok 'Production deployment completed: https://rolenext.vercel.app'
+                $deployResult = 'published to https://rolenext.vercel.app'
             } else {
-                Write-Warn "Vercel deployment failed with exit code $LASTEXITCODE; continuing locally."
+                Write-Warn "Vercel deployment failed with exit code $deployExit; continuing locally."
+                $deployResult = "failed (exit $deployExit)"
             }
         }
     } else {
         Write-Section 'Step 3/4 - Deployment'
         Write-Note 'Skipped. Pass -Deploy to publish to Vercel.'
+        $deployResult = 'skipped (use -Deploy to publish)'
     }
 
     # ---------------------------------------------------------------- Server
@@ -258,7 +291,8 @@ try {
 
     $existingPort = $null
     foreach ($port in 5173..5190) {
-        $content = Get-DashboardContent -Port $port -TimeoutSec 1
+        if (-not (Test-PortInUse -Port $port)) { continue }
+        $content = Get-DashboardContent -Port $port -TimeoutSec 2
         if ($content -and $content -match 'NextRole') {
             $existingPort = $port
             break
@@ -327,7 +361,7 @@ try {
     }
     Write-Ok  "Dashboard: $dashboardUrl"
     Write-Ok  "Log:       $logPath"
-    if (-not $Deploy) { Write-Note 'Deploy:    skipped (use -Deploy to publish)' }
+    Write-Note "Deploy:    $deployResult"
 
     if (-not $scrapeOk) { $exitCode = 2 }
 } catch {
