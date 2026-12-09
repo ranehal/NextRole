@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import Papa from 'papaparse';
+import React, { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react';
+import { parseSalary, compareSalary } from './salary';
 import {
   Briefcase,
   CheckSquare,
@@ -40,10 +40,7 @@ import {
   BarChart3,
   EyeOff,
   Filter,
-  ShieldCheck,
-  Database,
-  FileSpreadsheet,
-  Upload
+  ShieldCheck
 } from 'lucide-react';
 import {
   loadCachedSettings,
@@ -60,7 +57,6 @@ import {
   saveCachedJdText,
   isOstadLink,
   getCompanyTheme,
-  importCsvAppliedToCookies,
   loadCachedScrollPosition,
   saveCachedScrollPosition
 } from './cache';
@@ -89,30 +85,59 @@ export function formatMonth3Ltr(str) {
   return clean.trim();
 }
 
-// Compact Salary Formatter (e.g., "BDT 30,000–50,000/month" -> "৳30k–50k", "Competitive Salary" -> "Competitive")
-export function formatCompactSalary(str) {
-  if (!str || str === 'Not specified' || str === 'N/A') return '—';
-  const s = str.trim();
-  const lower = s.toLowerCase();
-  
-  if (lower.includes('payout on successful completion')) return '৳10k stipend';
-  if (lower.includes('fixed') && lower.includes('bonus')) return '৳5k+5k';
-  if (lower.includes('project')) return '$100–$500';
-  if (lower.includes('hour')) return '$90–$140/hr';
-  if (lower.includes('25k to 40k') || lower.includes('25k-40k')) return '৳25k–40k';
-  if (lower.includes('up to') && lower.includes('40')) return '≤৳40k';
-  if (lower.includes('10000 - 10000') || lower.includes('10000-10000')) return '৳10k/mo';
-  if (lower.includes('30,000') || lower.includes('30000')) return '৳30k–50k';
-  if (lower.includes('35,000') || lower.includes('35000')) return '৳35k–40k';
-  if (lower.includes('40,000') || lower.includes('40000')) return '৳40k–70k';
-  if (lower.includes('8000') || lower.includes('8,000')) return '৳8k–12k';
-  if (lower.includes('5,000') || lower.includes('5000')) return '৳5k/mo';
-  if (lower.includes('50,000') || lower.includes('50000')) return '৳50k/mo';
-  if (lower.includes('competitive')) return 'Competitive';
-  if (lower.includes('negotiable')) return 'Negotiable';
-  if (lower.includes('policy')) return 'Policy';
+function toLocalIso(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
-  return s.length > 12 ? s.slice(0, 10) + '…' : s;
+// Deadline filter presets → { start, end } local ISO dates relative to today.
+export function deadlinePresetRange(preset, now = new Date()) {
+  const y = now.getFullYear();
+  const mo = now.getMonth();
+  const day = now.getDate();
+  const today = toLocalIso(now);
+  const ahead = (n) => ({ start: today, end: toLocalIso(new Date(y, mo, day + n)) });
+  switch (preset) {
+    case 'today': return { start: today, end: today };
+    case 'urgent_3d': return ahead(3);
+    case 'week_7d': return ahead(7);
+    case 'fortnight_14d': return ahead(14);
+    case 'month_30d': return ahead(30);
+    case 'this_month': return { start: toLocalIso(new Date(y, mo, 1)), end: toLocalIso(new Date(y, mo + 1, 0)) };
+    case 'next_month': return { start: toLocalIso(new Date(y, mo + 1, 1)), end: toLocalIso(new Date(y, mo + 2, 0)) };
+    default: return { start: '', end: '' };
+  }
+}
+
+const MONTH_NUM = {
+  january: 1, february: 2, march: 3, april: 4, may: 5, june: 6,
+  july: 7, august: 8, september: 9, october: 10, november: 11, december: 12
+};
+
+// Deadlines are scraped without a year ("4ঠা November", "5 January"). Pick
+// the year that puts the deadline closest after the date the post appeared,
+// so a January deadline on a December post lands in the next year.
+export function inferDeadlineIso(deadlineText, appearedRaw) {
+  const m = String(deadlineText || '').match(/(\d{1,2})\s*(?:ঠা|ই|শে|লা|রা|তম|র্থ)?\s+([A-Za-z]+)/);
+  if (!m) return '';
+  const month = MONTH_NUM[m[2].toLowerCase()];
+  const day = Number(m[1]);
+  if (!month || day < 1 || day > 31) return '';
+  const appeared = appearedRaw ? new Date(appearedRaw) : new Date();
+  const ref = isNaN(appeared.getTime()) ? new Date() : appeared;
+  let year = ref.getFullYear();
+  // More than ~2 months before the posting date means it rolls into next year.
+  if (new Date(year, month - 1, day) < new Date(year, ref.getMonth() - 2, ref.getDate())) year += 1;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+const ROW_BATCH = 60;      // rows mounted per batch
+const ROW_PITCH_PX = 82;   // approx. table row height, for scroll restore
+
+// Cheap identity for a catalog snapshot, to skip re-rendering unchanged data.
+function catalogSignature(rows) {
+  return rows
+    .map((j) => `${j.live_url}|${j.disappeared_datetime || ''}|${j.deadline || ''}|${j.salary || ''}|${j.title || ''}`)
+    .join('\n');
 }
 
 // Company Monogram Helper
@@ -248,10 +273,6 @@ export default function App() {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [dataSource, setDataSource] = useState('cache'); // 'cache' | 'supabase' | 'local'
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [lastSyncTime, setLastSyncTime] = useState('Just now');
-  const [syncNotice, setSyncNotice] = useState('');
   const [selectedTimelineDate, setSelectedTimelineDate] = useState(null);
 
   // Settings states: theme, newWithinDays, showAnalyticsDeck, sorting
@@ -270,9 +291,16 @@ export default function App() {
   const [modeFilter, setModeFilter] = useState(initialFilters.modeFilter);
   const [typeFilter, setTypeFilter] = useState(initialFilters.typeFilter);
   const [appearedFilter, setAppearedFilter] = useState(initialFilters.appearedFilter);
-  const [deadlinePreset, setDeadlinePreset] = useState(initialFilters.deadlinePreset || 'all');
-  const [deadlineStartDate, setDeadlineStartDate] = useState(initialFilters.deadlineStartDate || '');
-  const [deadlineEndDate, setDeadlineEndDate] = useState(initialFilters.deadlineEndDate || '');
+  // Preset ranges are relative to today, so recompute them on every load
+  // instead of trusting dates saved on an earlier day. Only a custom range
+  // keeps its stored dates.
+  const initialDeadlinePreset = initialFilters.deadlinePreset || 'week_7d';
+  const initialDeadlineRange = initialDeadlinePreset === 'custom'
+    ? { start: initialFilters.deadlineStartDate || '', end: initialFilters.deadlineEndDate || '' }
+    : deadlinePresetRange(initialDeadlinePreset);
+  const [deadlinePreset, setDeadlinePreset] = useState(initialDeadlinePreset);
+  const [deadlineStartDate, setDeadlineStartDate] = useState(initialDeadlineRange.start);
+  const [deadlineEndDate, setDeadlineEndDate] = useState(initialDeadlineRange.end);
   const [hideApplied, setHideApplied] = useState(initialFilters.hideApplied || false);
   const [onlyApplied, setOnlyApplied] = useState(initialFilters.onlyApplied || false);
   const [hidePassed, setHidePassed] = useState(initialFilters.hidePassed || false);
@@ -412,50 +440,10 @@ export default function App() {
   // -------------------------------------------------------------
   const handleDeadlinePresetChange = (preset) => {
     setDeadlinePreset(preset);
-    const now = new Date();
-    const getIso = (dateObj) => {
-      const y = dateObj.getFullYear();
-      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-      const d = String(dateObj.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    };
-
-    if (preset === 'all') {
-      setDeadlineStartDate('');
-      setDeadlineEndDate('');
-    } else if (preset === 'today') {
-      setDeadlineStartDate(todayLocalIso);
-      setDeadlineEndDate(todayLocalIso);
-    } else if (preset === 'urgent_3d') {
-      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 3);
-      setDeadlineStartDate(todayLocalIso);
-      setDeadlineEndDate(getIso(target));
-    } else if (preset === 'week_7d') {
-      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
-      setDeadlineStartDate(todayLocalIso);
-      setDeadlineEndDate(getIso(target));
-    } else if (preset === 'fortnight_14d') {
-      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14);
-      setDeadlineStartDate(todayLocalIso);
-      setDeadlineEndDate(getIso(target));
-    } else if (preset === 'month_30d') {
-      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30);
-      setDeadlineStartDate(todayLocalIso);
-      setDeadlineEndDate(getIso(target));
-    } else if (preset === 'this_month') {
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const lastDay = new Date(y, now.getMonth() + 1, 0).getDate();
-      setDeadlineStartDate(`${y}-${m}-01`);
-      setDeadlineEndDate(`${y}-${m}-${String(lastDay).padStart(2, '0')}`);
-    } else if (preset === 'next_month') {
-      const nextM = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-      const y = nextM.getFullYear();
-      const m = String(nextM.getMonth() + 1).padStart(2, '0');
-      const lastDay = new Date(y, nextM.getMonth() + 1, 0).getDate();
-      setDeadlineStartDate(`${y}-${m}-01`);
-      setDeadlineEndDate(`${y}-${m}-${String(lastDay).padStart(2, '0')}`);
-    }
+    if (preset === 'custom') return; // keep current dates; the user edits them inline
+    const { start, end } = deadlinePresetRange(preset);
+    setDeadlineStartDate(start);
+    setDeadlineEndDate(end);
   };
 
   const handleCustomDeadlineChange = (field, val) => {
@@ -495,20 +483,9 @@ export default function App() {
       const isApplied = isAppliedInSet(appliedSet, item.live_url);
 
       // Calculate deadline ISO if missing (supporting Bengali ordinals e.g. 4ঠা November)
-      let deadlineIso = item.deadline_iso || '';
-      if (!deadlineIso && item.deadline) {
-        const m = item.deadline.match(/(\d+)\s*(?:ঠা|ই|শে|লা|রা|তম|র্থ)?\s+([A-Za-z]+)/i);
-        if (m) {
-          const day = String(m[1]).padStart(2, '0');
-          const monthMap = {
-            january: '01', february: '02', march: '03', april: '04',
-            may: '05', june: '06', july: '07', august: '08',
-            september: '09', october: '10', november: '11', december: '12'
-          };
-          const month = monthMap[m[2].toLowerCase()] || '09';
-          deadlineIso = `2026-${month}-${day}`;
-        }
-      }
+      const deadlineIso =
+        inferDeadlineIso(item.deadline, item.appeard_datetime || item.appeared_datetime) ||
+        item.deadline_iso || '';
 
       // Deadline urgency & Delisted / Disappeared detection
       let deadlineDiffDays = null;
@@ -625,6 +602,7 @@ export default function App() {
         direct_apply_url: directApplyUrl,
         email,
         skillsList,
+        salaryInfo: parseSalary(item.salary),
         company_logo: item.company_logo || ''
       };
     });
@@ -632,226 +610,106 @@ export default function App() {
     return hydrated;
   };
 
-  const fileInputRef = useRef(null);
+  // -------------------------------------------------------------
+  // Data fetching. Supabase (/api/jobs) is the live catalog of core listing
+  // fields; the static jobs.json shipped with each deploy carries the rich
+  // taxonomy (category, skills, email, logo). Both load in parallel, live
+  // values win, and the static file only fills in what Supabase lacks.
+  // Progress (applied) lives in this browser's cookies and never leaves it.
+  // -------------------------------------------------------------
+  const dataSignatureRef = useRef('');
 
-  // -------------------------------------------------------------
-  // Local-First Data Fetching: Don't fetch same twice!
-  // Supabase stores the job listings catalog only; progress & checkboxes
-  // live in this browser's cookies and never leave it.
-  // -------------------------------------------------------------
-  const fetchJobs = async (forceRefresh = false) => {
-    // 1. Instant Local-First Render: Immediately hydrate and display cached data
-    const cached = !forceRefresh ? loadCachedJobsData() : null;
+  const fetchJsonSafe = async (url) => {
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    // An SPA rewrite can answer a missing file with index.html and a 200.
+    if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return null;
+    return res.json();
+  };
+
+  const mergeCatalog = (liveRows, staticRows) => {
+    if (!staticRows || staticRows.length === 0) return liveRows;
+    const byUrl = new Map(staticRows.map((j) => [j.live_url, j]));
+    return liveRows.map((row) => {
+      const extra = byUrl.get(row.live_url);
+      if (!extra) return row;
+      const merged = { ...extra };
+      for (const [k, v] of Object.entries(row)) {
+        // Live lifecycle state always wins, even when empty (= still listed).
+        if (v !== null && v !== undefined) merged[k] = v;
+        else if (k === 'disappeared_datetime') merged[k] = '';
+      }
+      return merged;
+    });
+  };
+
+  const fetchJobs = async ({ background = false } = {}) => {
+    // 1. Local-first: render the cached catalog immediately.
     let hasRenderedFromCache = false;
-
-    if (cached && Array.isArray(cached.jobs) && cached.jobs.length > 0) {
-      // Re-hydrate cached jobs with today's date calculations & cookie progress
-      const rehydrated = hydrateJobItems(cached.jobs);
-      setJobs(rehydrated);
-      setDataSource(cached.source || 'cache');
-      setLoading(false);
-      hasRenderedFromCache = true;
-
-      // If cache is fresh (< 3 mins) and not force refresh, we can skip network
-      if (!cached.isStale && !forceRefresh) {
-        return;
+    if (!background) {
+      const cached = loadCachedJobsData();
+      if (cached && cached.jobs.length > 0) {
+        setJobs(hydrateJobItems(cached.jobs));
+        dataSignatureRef.current = catalogSignature(cached.jobs);
+        setLoading(false);
+        hasRenderedFromCache = true;
+        if (!cached.isStale) return; // fresh enough: skip the network
       }
     }
-
-    setJobs((prev) => {
-      if (!hasRenderedFromCache && (!prev || prev.length === 0)) {
-        setLoading(true);
-      }
-      return prev;
-    });
+    if (!background && !hasRenderedFromCache) setLoading(true);
     setError(null);
 
     try {
+      const liveP = fetchJsonSafe('/api/jobs').catch(() => null);
+      const staticP = fetchJsonSafe('./jobs.json').catch(() => null);
+
+      // Cold visit with nothing on screen: paint the static catalog as soon as
+      // it arrives (it's a CDN file, much faster than the Supabase round-trip);
+      // the live data reconciles below and re-renders only if it differs.
+      if (!hasRenderedFromCache && !background) {
+        staticP.then((rows) => {
+          if (Array.isArray(rows) && rows.length > 0 && !dataSignatureRef.current) {
+            dataSignatureRef.current = catalogSignature(rows);
+            setJobs(hydrateJobItems(rows));
+            setLoading(false);
+          }
+        });
+      }
+
+      const [liveValue, staticValue] = await Promise.all([liveP, staticP]);
+      const liveRows = Array.isArray(liveValue?.data) ? liveValue.data : null;
+      const staticRows = Array.isArray(staticValue) ? staticValue : null;
+
       let rawData = null;
-      let source = 'local';
-      let offlineCsvRecords = null;
+      if (liveRows && liveRows.length > 0) rawData = mergeCatalog(liveRows, staticRows);
+      else if (staticRows && staticRows.length > 0) rawData = staticRows;
 
-      // Step 1: Detect & Sync Offline CSV:
-      // Inspect local jobs.csv for listing edits (its `applied` column is ignored)
-      try {
-        const csvRes = await fetch('./jobs.csv?t=' + Date.now());
-        if (csvRes.ok) {
-          const csvText = await csvRes.text();
-          const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
-          if (parsed && Array.isArray(parsed.data) && parsed.data.length > 0) {
-            offlineCsvRecords = parsed.data;
-          }
-        }
-      } catch (e) {
-        console.warn('Offline CSV inspection notice:', e);
-      }
-
-      // Step 2: Fetch Central Job Listings from Supabase
-      try {
-        const apiRes = await fetch('/api/jobs');
-        if (apiRes.ok) {
-          const json = await apiRes.json();
-          if (json && Array.isArray(json.data) && json.data.length > 0) {
-            rawData = json.data;
-            source = 'supabase';
-          }
-        }
-      } catch (e) {
-        console.warn('API /api/jobs notice (proceeding to local fallback):', e);
-      }
-
-      // Step 3: Second priority: Local jobs.json
-      if (!rawData || rawData.length === 0) {
-        try {
-          const res = await fetch('./jobs.json?t=' + Date.now());
-          if (res.ok) {
-            rawData = await res.json();
-            source = 'json';
-          }
-        } catch {}
-      }
-
-      // Step 4: Third priority: Local jobs.csv
-      if (!rawData || rawData.length === 0) {
-        if (offlineCsvRecords && offlineCsvRecords.length > 0) {
-          rawData = offlineCsvRecords;
-          source = 'csv';
-        }
-      }
-
-      if (!rawData || rawData.length === 0) {
-        if (!hasRenderedFromCache) {
-          throw new Error('No jobs data found. Please run: python scrape.py');
+      if (!rawData) {
+        if (!hasRenderedFromCache && !background) {
+          throw new Error('Could not load job listings. Please check your connection and reload.');
         }
         return;
       }
 
-      // Merge rich taxonomies & offline CSV listing edits with Supabase catalog
-      if (source === 'supabase') {
-        try {
-          if (offlineCsvRecords && offlineCsvRecords.length > 0) {
-            const csvMap = new Map(offlineCsvRecords.map((j) => [j.live_url, j]));
-            rawData = rawData.map((item) => {
-              const matched = csvMap.get(item.live_url);
-              // Supabase listings combined with offline CSV edits (CSV rich fields take precedence)
-              return matched ? { ...item, ...matched } : item;
-            });
-          } else {
-            const staticRes = await fetch('./jobs.json?t=' + Date.now());
-            if (staticRes.ok) {
-              const staticJobs = await staticRes.json();
-              const staticMap = new Map(staticJobs.map((j) => [j.live_url, j]));
-              rawData = rawData.map((item) => {
-                const matched = staticMap.get(item.live_url);
-                return matched ? { ...item, ...matched } : item;
-              });
-            }
-          }
-        } catch {}
-      }
-
-      // Preserve vertical scroll position during background updates
-      const currentScroll = window.scrollY;
-
-      // Hydrate with this browser's cookie progress
-      const hydrated = hydrateJobItems(rawData);
-      setJobs(hydrated);
-      setDataSource(source);
-      // Cache locally for instant next load
-      saveCachedJobsData(hydrated, source);
-      setLastSyncTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-
-      if (currentScroll > 0) {
-        requestAnimationFrame(() => {
-          window.scrollTo({ top: currentScroll, behavior: 'instant' });
-        });
-      }
+      // Skip the re-render (and the whole-table diff) when nothing changed.
+      const signature = catalogSignature(rawData);
+      saveCachedJobsData(rawData);
+      if (signature === dataSignatureRef.current) return;
+      dataSignatureRef.current = signature;
+      setJobs(hydrateJobItems(rawData));
     } catch (err) {
       console.error(err);
-      if (!hasRenderedFromCache) {
-        setError(err.message);
-      }
+      if (!hasRenderedFromCache && !background) setError(err.message);
     } finally {
-      setLoading(false);
-      setIsSyncing(false);
-    }
-  };
-
-  const triggerRealtimeSync = async () => {
-    setIsSyncing(true);
-    setSyncNotice('Syncing with Supabase & CSV in Realtime...');
-    await fetchJobs(true);
-    setSyncNotice('Realtime Sync Complete!');
-    setTimeout(() => setSyncNotice(''), 3500);
-  };
-
-  // Dedicated Offline CSV Sync Handler (reads root jobs.csv or uploaded CSV)
-  const handleSyncOfflineCsv = async (file = null) => {
-    setIsSyncing(true);
-    setSyncNotice('Importing applied marks from CSV into this browser...');
-    try {
-      let records = null;
-      if (file) {
-        const text = await file.text();
-        const parsed = Papa.parse(text, { header: true, skipEmptyLines: true });
-        records = parsed.data;
-      } else {
-        // 1. Try local dev endpoint
-        try {
-          const apiRes = await fetch('/api/sync-offline-csv');
-          if (apiRes.ok) {
-            const json = await apiRes.json();
-            if (json && json.records) {
-              records = json.records;
-            }
-          }
-        } catch {}
-
-        // 2. Fetch fresh ./jobs.csv
-        if (!records) {
-          const csvRes = await fetch('./jobs.csv?t=' + Date.now());
-          if (csvRes.ok) {
-            const csvText = await csvRes.text();
-            const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
-            records = parsed.data;
-          }
-        }
-      }
-
-      if (records && records.length > 0) {
-        const currentScroll = window.scrollY;
-        const syncResult = importCsvAppliedToCookies(records);
-        // Re-hydrate jobs and refresh state
-        setJobs((prev) => {
-          const baseData = prev && prev.length > 0 ? prev : records;
-          const updated = hydrateJobItems(baseData);
-          saveCachedJobsData(updated, 'csv-sync');
-          return updated;
-        });
-        if (currentScroll > 0) {
-          requestAnimationFrame(() => {
-            window.scrollTo({ top: currentScroll, behavior: 'instant' });
-          });
-        }
-        setSyncNotice(`Synced offline CSV! ${syncResult.totalApplied} applied roles now saved in this browser's cookies.`);
-      } else {
-        setSyncNotice('No records found in offline CSV.');
-      }
-    } catch (e) {
-      console.error('Failed to sync offline CSV:', e);
-      setSyncNotice('Failed to sync offline CSV: ' + e.message);
-    } finally {
-      setIsSyncing(false);
-      setTimeout(() => setSyncNotice(''), 4000);
+      if (!background) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchJobs();
-    // Auto background poll every 60s for true realtime sync
+    // Background refresh every 5 minutes, only while the tab is visible.
     const interval = setInterval(() => {
-      fetchJobs(true);
-    }, 60000);
+      if (document.visibilityState === 'visible') fetchJobs({ background: true });
+    }, 5 * 60 * 1000);
     return () => clearInterval(interval);
   }, []);
 
@@ -883,7 +741,6 @@ export default function App() {
         return j;
       });
       persistJobsApplied(next);
-      saveCachedJobsData(next, dataSource);
       return next;
     });
 
@@ -900,7 +757,6 @@ export default function App() {
     setJobs((prev) => {
       const next = prev.map((j) => (j.live_url === liveUrl ? { ...j, applied: true } : j));
       persistJobsApplied(next);
-      saveCachedJobsData(next, dataSource);
       return next;
     });
 
@@ -1157,6 +1013,10 @@ export default function App() {
   }, [jobs]);
 
   // Filtered and Sorted Jobs
+  // Typing stays responsive: the 900-row filter runs at lower priority.
+  const deferredSearch = useDeferredValue(searchQuery);
+  const searchTerm = deferredSearch.trim().toLowerCase();
+
   const filteredJobs = useMemo(() => {
     return jobs
       .filter((job) => {
@@ -1178,8 +1038,8 @@ export default function App() {
         if (appearedFilter !== 'all' && appearedFilter !== 'today' && job.appearedDateIso !== appearedFilter) return false;
 
         // Search Query
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
+        if (searchTerm) {
+          const q = searchTerm;
           const match =
             job.title?.toLowerCase().includes(q) ||
             job.company?.toLowerCase().includes(q) ||
@@ -1238,13 +1098,12 @@ export default function App() {
         } else if (sortColumn === 'mode') {
           result = (a.remote_onsite || '').localeCompare(b.remote_onsite || '');
         } else if (sortColumn === 'salary') {
-          const aHasSal = a.salary && a.salary !== 'Not specified' ? 1 : 0;
-          const bHasSal = b.salary && b.salary !== 'Not specified' ? 1 : 0;
-          if (aHasSal !== bHasSal) {
-            result = aHasSal - bHasSal;
-          } else {
-            result = (a.salary || '').localeCompare(b.salary || '');
-          }
+          // Unstated / qualitative salaries stay below real amounts in both directions.
+          const rank = (s) => (s.kind === 'amount' ? 0 : s.kind === 'text' ? 1 : 2);
+          const ra = rank(a.salaryInfo);
+          const rb = rank(b.salaryInfo);
+          if (ra !== rb) return ra - rb;
+          result = compareSalary(a.salaryInfo, b.salaryInfo);
         } else if (sortColumn === 'email') {
           const aHasEmail = a.email ? 1 : 0;
           const bHasEmail = b.email ? 1 : 0;
@@ -1274,7 +1133,7 @@ export default function App() {
     hidePassed,
     onlyPassed,
     appearedFilter,
-    searchQuery,
+    searchTerm,
     categoryFilter,
     experienceFilter,
     selectedSkill,
@@ -1287,6 +1146,44 @@ export default function App() {
     sortColumn,
     sortDirection
   ]);
+
+  // -------------------------------------------------------------
+  // Incremental rendering: each row is heavy (logo zoom, badges, actions),
+  // so mount the first batch immediately and extend it as the user nears
+  // the bottom, instead of mounting every row up front.
+  // -------------------------------------------------------------
+  const [renderLimit, setRenderLimit] = useState(() =>
+    Math.max(ROW_BATCH, Math.ceil(loadCachedScrollPosition() / ROW_PITCH_PX) + 10)
+  );
+  const loadMoreRef = useRef(null);
+  const filterKey = [
+    activeTab, newWithinDays, hideApplied, onlyApplied, hidePassed, onlyPassed, appearedFilter,
+    searchTerm, categoryFilter, experienceFilter, selectedSkill, hasEmailFilter, modeFilter,
+    typeFilter, selectedTimelineDate, deadlineStartDate, deadlineEndDate, sortColumn, sortDirection
+  ].join('\u0001');
+  const firstFilterKeyRef = useRef(filterKey);
+  useEffect(() => {
+    // A new filter/sort starts from the first batch (but not on first mount,
+    // where the limit was sized to restore the saved scroll position).
+    if (firstFilterKeyRef.current === filterKey) return;
+    firstFilterKeyRef.current = null;
+    setRenderLimit(ROW_BATCH);
+  }, [filterKey]);
+
+  const hasMoreRows = filteredJobs.length > renderLimit;
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || !hasMoreRows) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setRenderLimit((n) => n + ROW_BATCH);
+      },
+      { rootMargin: '1200px 0px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMoreRows, renderLimit]);
+  const visibleJobs = hasMoreRows ? filteredJobs.slice(0, renderLimit) : filteredJobs;
 
   // Reusable Sort Header Renderer for all table columns
   const renderSortHeader = (key, label, className = '') => {
@@ -1449,7 +1346,7 @@ export default function App() {
               })}
             </nav>
 
-            {/* Right Action Icons: Analytics Toggle, Off-white/Dark Theme Toggle, Refresh (Export button REMOVED) */}
+            {/* Right Action Icons: Analytics Toggle, Off-white/Dark Theme Toggle */}
             <div className="flex items-center gap-2">
               {/* Analytics Insights Toggle in Header */}
               <button
@@ -1482,60 +1379,6 @@ export default function App() {
                 {isDark ? <Sun className="size-4 text-amber-400" /> : <Moon className="size-4 text-[#141210]" />}
               </button>
 
-              {/* Sync Offline CSV with Browser Cache */}
-              <input
-                type="file"
-                ref={fileInputRef}
-                accept=".csv"
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    handleSyncOfflineCsv(e.target.files[0]);
-                  }
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => handleSyncOfflineCsv()}
-                disabled={isSyncing}
-                className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${
-                  isDark
-                    ? 'bg-[#1C1A17] hover:bg-[#2A2621] text-zinc-300 border-white/10'
-                    : 'bg-[#ECE5DA] hover:bg-[#E2DDD1] text-[#141210] border-[#D0C6B8]'
-                }`}
-                title="Import applied marks from jobs.csv into this browser's cookies. Right-click to upload a custom CSV."
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  fileInputRef.current?.click();
-                }}
-              >
-                <FileSpreadsheet className="size-3.5 text-emerald-500" />
-                <span className="hidden sm:inline font-medium">Sync CSV</span>
-              </button>
-
-              {/* Realtime Supabase & CSV Sync Trigger */}
-              <button
-                type="button"
-                onClick={triggerRealtimeSync}
-                disabled={isSyncing}
-                className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition flex items-center gap-2 shadow-2xs ${
-                  isSyncing
-                    ? 'bg-orange-500/20 text-orange-600 border-orange-500/40'
-                    : isDark
-                    ? 'bg-[#1C1A17] hover:bg-[#2A2621] text-zinc-300 border-white/10'
-                    : 'bg-[#ECE5DA] hover:bg-[#E2DDD1] text-[#141210] border-[#D0C6B8]'
-                }`}
-                title={`Live synchronized with Supabase & CSV.\nLast synced: ${lastSyncTime}\nClick to force instant refresh.`}
-              >
-                <span className="relative flex size-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full size-2 bg-emerald-500" />
-                </span>
-                <RefreshCw className={`size-3.5 text-[#FF6B00] ${isSyncing ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline font-medium">
-                  {isSyncing ? 'Syncing...' : 'Realtime Sync'}
-                </span>
-              </button>
             </div>
           </div>
 
@@ -1637,17 +1480,6 @@ export default function App() {
                 <Mail className="size-3.5" />
                 <span>{stats.withEmail} Direct Emails</span>
               </button>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <span
-                className={`text-[11px] ${
-                  isDark ? 'text-zinc-500' : 'text-[#787064]'
-                } font-mono flex items-center gap-1`}
-              >
-                <Database className="size-3 text-[#FF6B00]" />
-                {dataSource === 'supabase' ? 'Supabase Live' : dataSource === 'cache' ? 'Cached Local-First' : 'Catalog'}
-              </span>
             </div>
           </div>
         </header>
@@ -1871,48 +1703,6 @@ export default function App() {
                       </span>
                     </div>
                   </div>
-                </div>
-
-                {/* Realtime Sync Widget */}
-                <div
-                  className={`p-3.5 rounded-2xl ${
-                    isDark ? 'bg-[#1F1C19] border-white/5' : 'bg-[#ECE5DA] border-[#D9D0C3]'
-                  } border space-y-2.5`}
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold flex items-center gap-1.5">
-                      <Database className="size-3.5 text-[#FF6B00]" />
-                      Realtime Sync Hub
-                    </span>
-                    <span className={`text-[10px] font-mono ${isDark ? 'text-zinc-500' : 'text-stone-500'}`}>
-                      Synced {lastSyncTime}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px]">
-                    <div className="flex items-center gap-1.5">
-                      <span className="size-2 rounded-full bg-emerald-500" />
-                      <span className={isDark ? 'text-zinc-300' : 'text-stone-700 font-medium'}>
-                        Supabase + CSV Live
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={triggerRealtimeSync}
-                      disabled={isSyncing}
-                      className="px-2.5 py-1 rounded-full bg-[#FF6B00] hover:bg-[#E05E00] text-white text-[11px] font-bold transition flex items-center gap-1 disabled:opacity-50 cursor-pointer shadow-xs"
-                      title="Sync realtime with CSV and Supabase"
-                    >
-                      <RefreshCw className={`size-3 ${isSyncing ? 'animate-spin' : ''}`} />
-                      <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
-                    </button>
-                  </div>
-
-                  {syncNotice && (
-                    <div className="text-[10px] font-medium text-emerald-500 bg-emerald-500/10 px-2 py-1 rounded-md animate-in fade-in">
-                      {syncNotice}
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
@@ -2908,7 +2698,7 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${isDark ? 'divide-white/5' : 'divide-[#D9D0C3]/60'}`}>
-                  {filteredJobs.map((job, rowIdx) => {
+                  {visibleJobs.map((job, rowIdx) => {
                     const isNewBadge = job.isAppearedToday || job.daysOld <= newWithinDays;
                     const isStriped = rowIdx % 2 === 1;
                     const companyTheme = getCompanyTheme(job.company, isDark);
@@ -3099,9 +2889,10 @@ export default function App() {
                         {/* Column 6: Compact Salary Column */}
                         <td className="px-2 py-3 text-center whitespace-nowrap w-[84px] min-w-[76px] align-middle">
                           {(() => {
-                            const compact = formatCompactSalary(job.salary);
-                            const isUnstated = compact === '—';
-                            const isNegotiable = compact === 'Negotiable' || compact === 'Competitive' || compact === 'Policy';
+                            const sal = job.salaryInfo;
+                            const compact = sal.label;
+                            const isUnstated = sal.kind === 'none';
+                            const isNegotiable = sal.kind === 'text';
                             return (
                               <span
                                 className={`inline-block font-mono text-[9.5px] font-semibold px-1.5 py-0.5 rounded border transition-colors ${
@@ -3117,7 +2908,11 @@ export default function App() {
                                     ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
                                     : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                 }`}
-                                title={job.salary || 'Not specified'}
+                                title={
+                                  sal.kind === 'amount' && sal.currency !== 'BDT'
+                                    ? `${job.salary}\n≈ ৳${sal.monthlyBdt.toLocaleString()} / month`
+                                    : job.salary || 'Not specified'
+                                }
                               >
                                 {compact}
                               </span>
@@ -3336,6 +3131,13 @@ export default function App() {
                       </tr>
                     );
                   })}
+                  {hasMoreRows && (
+                    <tr ref={loadMoreRef} aria-hidden="true">
+                      <td colSpan={9} className={`py-4 text-center text-[11px] ${isDark ? 'text-zinc-500' : 'text-[#787064]'}`}>
+                        Showing {visibleJobs.length} of {filteredJobs.length} — loading more…
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -3616,9 +3418,6 @@ export default function App() {
           style={{ fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', 'Nirmala UI', system-ui, sans-serif" }}
         >
           ভালোবাসা অবিরাম - NEHAL <span className="nr-heart" aria-label="love">💖</span>
-        </p>
-        <p className="mt-1.5">
-          NextRole · Jobs from the cloud catalog · Your progress stays in this browser's cookies
         </p>
       </footer>
     </div>

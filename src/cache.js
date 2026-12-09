@@ -8,8 +8,10 @@ export const COOKIE_THEME_KEY = 'job_analytics_theme';
 export const COOKIE_NEW_DAYS_KEY = 'job_analytics_new_days';
 
 export const STORAGE_SETTINGS_KEY = 'job_analytics_settings_v1';
-export const STORAGE_FILTERS_KEY = 'job_analytics_filters_v1';
-export const STORAGE_DATA_KEY = 'job_analytics_data_v2';
+export const STORAGE_FILTERS_KEY = 'job_analytics_filters_v2';
+const LEGACY_FILTERS_KEY = 'job_analytics_filters_v1';
+export const STORAGE_DATA_KEY = 'job_analytics_data_v3';
+const LEGACY_DATA_KEYS = ['job_analytics_data_v1', 'job_analytics_data_v2'];
 export const STORAGE_JD_KEY = 'job_analytics_jd_cache_v1';
 export const STORAGE_APPLIED_KEY = 'job_analytics_applied_v2';
 export const STORAGE_SCROLL_KEY = 'job_analytics_scroll_pos_v1';
@@ -97,7 +99,7 @@ export function loadCachedFilters() {
     modeFilter: 'all',
     typeFilter: 'all',
     appearedFilter: 'all',
-    deadlinePreset: 'all',
+    deadlinePreset: 'week_7d', // default view: openings closing in the next 7 days
     deadlineStartDate: '',
     deadlineEndDate: '',
     hideApplied: false,
@@ -109,9 +111,17 @@ export function loadCachedFilters() {
 
   try {
     const raw = localStorage.getItem(STORAGE_FILTERS_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw);
-    return { ...defaults, ...parsed };
+    if (raw) return { ...defaults, ...JSON.parse(raw) };
+
+    // One-time migration from v1: keep the visitor's filters but move them
+    // onto the new default deadline view (next 7 days).
+    const legacy = localStorage.getItem(LEGACY_FILTERS_KEY);
+    if (legacy) {
+      localStorage.removeItem(LEGACY_FILTERS_KEY);
+      const { deadlinePreset, deadlineStartDate, deadlineEndDate, ...rest } = JSON.parse(legacy);
+      return { ...defaults, ...rest };
+    }
+    return defaults;
   } catch {
     return defaults;
   }
@@ -242,25 +252,6 @@ export function appliedSetFromJobs(jobs) {
 }
 
 // -------------------------------------------------------------
-// 3b. Manual CSV import (explicit user action only)
-// -------------------------------------------------------------
-// Merges `applied=True` rows from a CSV the user chose into THIS browser's
-// cookies. Never runs automatically, so a shared dataset can't leak one
-// person's progress into everybody's browser.
-export function importCsvAppliedToCookies(csvRecords) {
-  const set = loadAppliedSet();
-  let newlyAddedCount = 0;
-  (csvRecords || []).forEach((item) => {
-    if (!item || !item.live_url) return;
-    if (String(item.applied).trim().toLowerCase() !== 'true') return;
-    const tok = appliedToken(item.live_url);
-    if (!set.has(tok)) { set.add(tok); newlyAddedCount++; }
-  });
-  if (newlyAddedCount) saveAppliedSet(set);
-  return { appliedSet: set, newlyAddedCount, totalApplied: set.size };
-}
-
-// -------------------------------------------------------------
 // 3c. Scroll Retention System
 // -------------------------------------------------------------
 // Saves and restores user's vertical scroll position across refreshes,
@@ -303,33 +294,33 @@ export function clearCachedScrollPosition() {
 export function clearCachedJobsData() {
   try {
     localStorage.removeItem(STORAGE_DATA_KEY);
-    localStorage.removeItem('job_analytics_data_v1'); // Cleanup obsolete v1 cache
+    LEGACY_DATA_KEYS.forEach((k) => localStorage.removeItem(k));
   } catch {}
 }
 
 export function loadCachedJobsData(maxAgeMs = 3 * 60 * 1000) {
   try {
-    // Cleanup any obsolete v1 cache immediately
-    try { localStorage.removeItem('job_analytics_data_v1'); } catch {}
+    // Older caches stored hydrated rows (with derived fields); drop them.
+    try { LEGACY_DATA_KEYS.forEach((k) => localStorage.removeItem(k)); } catch {}
 
     const raw = localStorage.getItem(STORAGE_DATA_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && Array.isArray(parsed.jobs) && parsed.jobs.length > 0) {
       const isStale = Boolean(parsed.timestamp && (Date.now() - parsed.timestamp > maxAgeMs));
-      return { ...parsed, isStale }; // { jobs, timestamp, source, isStale }
+      return { ...parsed, isStale }; // { jobs, timestamp, isStale }
     }
   } catch {}
   return null;
 }
 
-export function saveCachedJobsData(jobs, source = 'local') {
+// Stores the raw catalog rows only; derived fields are rebuilt on load.
+export function saveCachedJobsData(jobs) {
   try {
     // Progress lives only in cookies: drop the `applied` flag from the cache.
     const payload = {
       jobs: (jobs || []).map(({ applied, ...rest }) => rest),
-      timestamp: Date.now(),
-      source
+      timestamp: Date.now()
     };
     localStorage.setItem(STORAGE_DATA_KEY, JSON.stringify(payload));
   } catch (e) {

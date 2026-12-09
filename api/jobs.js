@@ -43,7 +43,7 @@ export default async function handler(req, res) {
     const rows = await response.json();
     const data = Array.isArray(rows) ? rows.map(({ applied, ...job }) => job) : [];
 
-    res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120');
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
     return res.status(200).json({ success: true, source: 'supabase', count: data.length, data });
   } catch (error) {
     console.error('API Error:', error);

@@ -31,7 +31,7 @@ Following **YAGNI** principles, local-first performance, zero-signup cookie pers
   - **Targeted JD Description Cache**: Full job descriptions are cached locally upon first read, opening instantly on subsequent views.
   - **Full State & Filter Memory**: Automatically preserves theme, custom freshness day thresholds, active tab, search queries, category filters, experience levels, selected skills, work modes, and sort directions across browser restarts.
   - **Cookie-Only, Browser-Isolated Progress**: Applied marks live only in first-party cookies (`nr_p0`…`nr_p3`) as compact 7-char FNV-1a hashes of each job URL (~550 roles per cookie), so headers stay tiny (no HTTP 431) and nothing personal is ever sent to the database.
-  - **Offline CSV Sync Engine**: Edits made to `jobs.csv` sync via the Vite watcher to `public/jobs.csv` / `public/jobs.json` (with the `applied` column stripped). The "Sync CSV" button is an explicit import of your own applied marks into *this* browser's cookies.
+  - **Offline CSV Sync Engine**: Edits made to `jobs.csv` sync via the Vite watcher to `public/jobs.csv` / `public/jobs.json` (with the `applied` column stripped).
 - 🛡️ **Vercel Push Ready & Cyberattack-Proof**:
   - **Payload Validation & Sanitization**: Strict URL validation, boolean enforcement, and payload size bounds prevent XSS, prototype pollution, and SQL/parameter injection.
   - **Strict HTTP Security Headers**: Hardened in `vercel.json` with Content Security Policy (CSP), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security` (HSTS), and restrictive `Permissions-Policy`.
