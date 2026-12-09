@@ -171,8 +171,8 @@ function CompanyAvatar({ company, logo, size = 'sm', isDark = false }) {
         title={company || 'Company'}
       >
         <div
-          className={`${sizeClasses} p-1 border overflow-hidden flex items-center justify-center transition-all duration-300 ease-out origin-center group-hover/logo:scale-[8.4] group-hover/logo:z-[99999] group-hover/logo:shadow-[0_30px_90px_-10px_rgba(0,0,0,0.85)] group-hover/logo:ring-2 group-hover/logo:ring-[#FF6B00] group-hover/logo:rounded-2xl cursor-zoom-in will-change-transform transform-gpu ${
-            isDark ? 'bg-[#1C1A17] border-white/10' : 'bg-white border-[#D9D0C3]'
+          className={`${sizeClasses} p-1 overflow-hidden flex items-center justify-center transition-all duration-300 ease-out origin-center group-hover/logo:scale-[8.4] group-hover/logo:z-[99999] group-hover/logo:shadow-[0_30px_90px_-10px_rgba(0,0,0,0.85)] group-hover/logo:ring-2 group-hover/logo:ring-[#FF6B00] group-hover/logo:rounded-2xl cursor-zoom-in will-change-transform transform-gpu ${
+            isDark ? 'bg-[#1C1A17]' : 'bg-white'
           }`}
         >
           <img
