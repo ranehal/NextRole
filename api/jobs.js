@@ -27,21 +27,28 @@ export default async function handler(req, res) {
   }
 
   try {
-    const endpoint = `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/jobs?select=*`;
-    const response = await fetch(endpoint, {
-      headers: {
-        apikey: SUPABASE_SECRET_KEY,
-        Authorization: `Bearer ${SUPABASE_SECRET_KEY}`
+    const endpoint = `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/jobs?select=*&order=live_url`;
+    const headers = {
+      apikey: SUPABASE_SECRET_KEY,
+      Authorization: `Bearer ${SUPABASE_SECRET_KEY}`
+    };
+
+    // Supabase caps each response (1000 rows by default), so page until empty.
+    // The stable order keeps rows from repeating or going missing across pages.
+    const rows = [];
+    for (;;) {
+      const response = await fetch(`${endpoint}&limit=1000&offset=${rows.length}`, { headers });
+
+      if (!response.ok) {
+        console.error('Supabase upstream error', response.status, await response.text());
+        return res.status(502).json({ error: 'Upstream error' });
       }
-    });
 
-    if (!response.ok) {
-      console.error('Supabase upstream error', response.status, await response.text());
-      return res.status(502).json({ error: 'Upstream error' });
+      const page = await response.json();
+      if (!Array.isArray(page) || page.length === 0) break;
+      rows.push(...page);
     }
-
-    const rows = await response.json();
-    const data = Array.isArray(rows) ? rows.map(({ applied, ...job }) => job) : [];
+    const data = rows.map(({ applied, ...job }) => job);
 
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
     return res.status(200).json({ success: true, source: 'supabase', count: data.length, data });
