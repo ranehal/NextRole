@@ -182,19 +182,27 @@ function Get-DashboardContent {
 
 function Test-PortInUse {
     param([int]$Port)
-    if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
-        $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
-        if ($listener) { return $true }
+    # Reading the listener table is instant; a refused TCP connect costs ~2s on Windows.
+    $listeners = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+    return [bool]($listeners | Where-Object { $_.Port -eq $Port })
+}
+
+# A port with no listener can still be unusable: Hyper-V / WinNAT reserve whole
+# ranges (netsh interface ipv4 show excludedportrange protocol=tcp) and binding
+# there fails with EACCES. Vite listens on "localhost", so try both loopbacks.
+function Test-PortBindable {
+    param([int]$Port)
+    foreach ($address in @([System.Net.IPAddress]::Loopback, [System.Net.IPAddress]::IPv6Loopback)) {
+        $listener = New-Object System.Net.Sockets.TcpListener($address, $Port)
+        try {
+            $listener.Start()
+        } catch {
+            return $false
+        } finally {
+            $listener.Stop()
+        }
     }
-    $client = New-Object System.Net.Sockets.TcpClient
-    try {
-        $client.Connect('127.0.0.1', $Port)
-        return $true
-    } catch {
-        return $false
-    } finally {
-        $client.Dispose()
-    }
+    return $true
 }
 
 $exitCode = 0
@@ -289,8 +297,11 @@ try {
     # ---------------------------------------------------------------- Server
     Write-Section 'Step 4/4 - Launching the dashboard'
 
+    # Vite's usual range first; the others cover machines where Windows reserved it.
+    $portCandidates = @(5173..5190) + @(3000..3017) + @(17300..17317)
+
     $existingPort = $null
-    foreach ($port in 5173..5190) {
+    foreach ($port in $portCandidates) {
         if (-not (Test-PortInUse -Port $port)) { continue }
         $content = Get-DashboardContent -Port $port -TimeoutSec 2
         if ($content -and $content -match 'NextRole') {
@@ -304,14 +315,17 @@ try {
         Write-Ok "Dashboard already running at $dashboardUrl"
     } else {
         $port = $null
-        foreach ($candidatePort in 5173..5190) {
-            if (-not (Test-PortInUse -Port $candidatePort)) {
+        foreach ($candidatePort in $portCandidates) {
+            if ((-not (Test-PortInUse -Port $candidatePort)) -and (Test-PortBindable -Port $candidatePort)) {
                 $port = $candidatePort
                 break
             }
         }
         if (-not $port) {
-            throw 'No free port between 5173 and 5190.'
+            throw 'No usable port found. Check: netsh interface ipv4 show excludedportrange protocol=tcp'
+        }
+        if ($port -ne 5173) {
+            Write-Warn "Port 5173 is busy or reserved by Windows; using $port."
         }
 
         if (-not (Test-Path -LiteralPath (Join-Path $root 'node_modules'))) {
