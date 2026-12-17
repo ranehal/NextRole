@@ -161,24 +161,24 @@ function CompanyAvatar({ company, logo, size = 'sm', isDark = false }) {
 
   const isLg = size === 'lg';
   const sizeClasses = isLg
-    ? 'size-12 text-xs rounded-xl font-extrabold shadow-sm'
-    : 'size-9 text-[11px] rounded-xl font-bold shadow-2xs';
+    ? 'size-12 text-xs rounded-xl font-extrabold shadow-xs'
+    : 'size-9 text-[11px] rounded-xl font-bold';
 
   if (logo && !imgError) {
     return (
       <div
-        className="relative group/logo inline-flex items-center justify-center shrink-0 z-10 hover:z-[99999]"
+        className="relative group/logo inline-flex items-center justify-center shrink-0 z-10 hover:z-99999"
         title={company || 'Company'}
       >
         <div
-          className={`${sizeClasses} p-1 overflow-hidden flex items-center justify-center transition-all duration-300 ease-out origin-center group-hover/logo:scale-[8.4] group-hover/logo:z-[99999] group-hover/logo:shadow-[0_30px_90px_-10px_rgba(0,0,0,0.85)] group-hover/logo:rounded-2xl cursor-zoom-in will-change-transform transform-gpu ${
+          className={`${sizeClasses} p-1 overflow-hidden flex items-center justify-center transition-all duration-300 ease-out origin-center group-hover/logo:scale-[8.4] group-hover/logo:z-99999 group-hover/logo:shadow-[0_30px_90px_-10px_rgba(0,0,0,0.85)] group-hover/logo:rounded-2xl cursor-zoom-in will-change-transform transform-gpu ${
             isDark ? 'bg-[#1C1A17]' : 'bg-white'
           }`}
         >
           <img
             src={logo}
             alt={company || 'Company Logo'}
-            className="w-full h-full object-contain object-center select-none pointer-events-none group-hover/logo:filter group-hover/logo:drop-shadow-sm"
+            className="w-full h-full object-contain object-center select-none pointer-events-none group-hover/logo:filter group-hover/logo:drop-shadow-xs"
             loading="lazy"
             onError={() => setImgError(true)}
           />
@@ -189,11 +189,11 @@ function CompanyAvatar({ company, logo, size = 'sm', isDark = false }) {
 
   return (
     <div
-      className="relative group/logo inline-flex items-center justify-center shrink-0 z-10 hover:z-[99999]"
+      className="relative group/logo inline-flex items-center justify-center shrink-0 z-10 hover:z-99999"
       title={company || 'Company'}
     >
       <div
-        className={`${sizeClasses} shrink-0 flex items-center justify-center border font-mono font-bold tracking-wider select-none transition-all duration-300 ease-out origin-center group-hover/logo:scale-[8.4] group-hover/logo:z-[99999] group-hover/logo:shadow-[0_30px_90px_-10px_rgba(0,0,0,0.85)] group-hover/logo:rounded-2xl cursor-zoom-in will-change-transform transform-gpu ${theme.badge}`}
+        className={`${sizeClasses} shrink-0 flex items-center justify-center border font-mono font-bold tracking-wider select-none transition-all duration-300 ease-out origin-center group-hover/logo:scale-[8.4] group-hover/logo:z-99999 group-hover/logo:shadow-[0_30px_90px_-10px_rgba(0,0,0,0.85)] group-hover/logo:rounded-2xl cursor-zoom-in will-change-transform transform-gpu ${theme.badge}`}
       >
         <span>{initials}</span>
       </div>
@@ -210,8 +210,8 @@ const SKELETON_WIDTHS = [
 ];
 
 function TableSkeleton({ isDark = false, rows = 6 }) {
-  const bar = isDark ? 'bg-white/[0.07]' : 'bg-[#141210]/[0.08]';
-  const barStrong = isDark ? 'bg-white/[0.12]' : 'bg-[#141210]/[0.13]';
+  const bar = isDark ? 'bg-white/[0.07]' : 'bg-[#141210]/8';
+  const barStrong = isDark ? 'bg-white/12' : 'bg-[#141210]/13';
   return (
     <div className="overflow-x-auto" role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">Loading live opportunities…</span>
@@ -232,7 +232,7 @@ function TableSkeleton({ isDark = false, rows = 6 }) {
             const [w1, w2, w3, w4] = SKELETON_WIDTHS[r % SKELETON_WIDTHS.length];
             return (
               <tr key={r} className="nr-skeleton-row h-[82px]" style={{ animationDelay: `${r * 90}ms` }}>
-                <td className="px-3 w-14"><div className={`size-4 rounded mx-auto ${bar}`} /></td>
+                <td className="px-3 w-14"><div className={`size-4 rounded-sm mx-auto ${bar}`} /></td>
                 <td className="px-3 min-w-[190px]">
                   <div className={`h-3 rounded-full ${barStrong}`} style={{ width: `${w1}%` }} />
                   <div className={`h-2.5 rounded-full mt-2 ${bar}`} style={{ width: `${w2}%` }} />
@@ -252,7 +252,7 @@ function TableSkeleton({ isDark = false, rows = 6 }) {
                 </td>
                 <td className="px-3"><div className={`h-5 w-14 rounded-md ${bar}`} /></td>
                 <td className="px-3"><div className={`h-2.5 w-10 rounded-full mx-auto ${bar}`} /></td>
-                <td className="px-3"><div className={`size-4 rounded mx-auto ${bar}`} /></td>
+                <td className="px-3"><div className={`size-4 rounded-sm mx-auto ${bar}`} /></td>
                 <td className="px-3"><div className={`h-2.5 rounded-full ${bar}`} style={{ width: `${w4 + 20}%` }} /></td>
                 <td className="px-3"><div className={`h-7 w-24 rounded-lg ml-auto ${bar}`} /></td>
               </tr>
@@ -1193,7 +1193,7 @@ export default function App() {
         key={key}
         onClick={() => handleSort(key)}
         className={`px-3 py-3 cursor-pointer select-none group transition-colors ${
-          isActive ? 'text-[#FF6B00] font-bold' : isDark ? 'hover:text-white' : 'hover:text-[#141210]'
+          isActive ? 'text-brand-500 font-bold' : isDark ? 'hover:text-white' : 'hover:text-[#141210]'
         } ${className}`}
         title={`Sort by ${label} (${isActive && sortDirection === 'asc' ? 'Ascending' : 'Descending'})`}
       >
@@ -1202,9 +1202,9 @@ export default function App() {
           <span className="inline-flex items-center">
             {isActive ? (
               sortDirection === 'asc' ? (
-                <ArrowUp className="size-3 text-[#FF6B00]" />
+                <ArrowUp className="size-3 text-brand-500" />
               ) : (
-                <ArrowDown className="size-3 text-[#FF6B00]" />
+                <ArrowDown className="size-3 text-brand-500" />
               )
             ) : (
               <ArrowUpDown className="size-3 opacity-30 group-hover:opacity-80 transition-opacity" />
@@ -1219,7 +1219,7 @@ export default function App() {
     <div
       className={`min-h-screen ${
         isDark ? 'bg-[#0C0A09] text-zinc-100' : 'bg-[#EAE4D9] text-[#141210]'
-      } font-sans selection:bg-[#FF6B00] selection:text-white antialiased relative overflow-x-hidden transition-colors duration-200`}
+      } font-sans selection:bg-brand-500 selection:text-white antialiased relative overflow-x-hidden transition-colors duration-200`}
     >
       {/* Background Warm Tactile Grid Texture (Off-white / Sand) */}
       <div
@@ -1240,18 +1240,18 @@ export default function App() {
           {/* Top Pill Nav */}
           <div
             className={`rounded-full ${
-              isDark ? 'bg-[#141210] border-white/10' : 'bg-[#DFD8CC] border-[#D0C6B8] shadow-sm'
+              isDark ? 'bg-[#141210] border-white/10' : 'bg-[#DFD8CC] border-[#D0C6B8] shadow-xs'
             } border px-5 py-2.5 shadow-xl flex items-center justify-between gap-4 transition-colors duration-200`}
           >
             {/* Brand / Logo */}
             <div className="flex items-center gap-3">
-              <div className="size-9 rounded-full bg-gradient-to-tr from-[#FF6B00] to-[#FFA34D] p-0.5 shadow-md shadow-orange-500/25 flex items-center justify-center shrink-0">
+              <div className="size-9 rounded-full bg-linear-to-tr from-[#FF6B00] to-[#FFA34D] p-0.5 shadow-md shadow-orange-500/25 flex items-center justify-center shrink-0">
                 <div
                   className={`size-full ${
                     isDark ? 'bg-[#0C0A09]' : 'bg-[#EAE4D9]'
                   } rounded-full flex items-center justify-center`}
                 >
-                  <Briefcase className="size-4 text-[#FF6B00]" />
+                  <Briefcase className="size-4 text-brand-500" />
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -1318,7 +1318,7 @@ export default function App() {
                       isActive
                         ? isDark
                           ? 'bg-white text-black font-bold shadow-md'
-                          : 'bg-[#141210] text-white font-bold shadow-sm'
+                          : 'bg-[#141210] text-white font-bold shadow-xs'
                         : isDark
                         ? 'text-zinc-400 hover:text-white hover:bg-white/5'
                         : 'text-[#4A443B] hover:text-[#141210] hover:bg-[#E2DDD1]'
@@ -1351,16 +1351,16 @@ export default function App() {
               {/* Analytics Insights Toggle in Header */}
               <button
                 onClick={() => setShowAnalyticsDeck((prev) => !prev)}
-                className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs ${
+                className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition flex items-center gap-1.5 ${
                   showAnalyticsDeck
-                    ? 'bg-[#FF6B00] text-white border-[#FF6B00]'
+                    ? 'bg-brand-500 text-white border-brand-500'
                     : isDark
                     ? 'bg-[#1C1A17] hover:bg-[#2A2621] text-zinc-300 border-white/10'
                     : 'bg-[#ECE5DA] hover:bg-[#E2DDD1] text-[#141210] border-[#D0C6B8]'
                 }`}
                 title="Toggle deep charts, funnel velocity & skills analytics"
               >
-                <BarChart3 className="size-3.5 text-[#FF6B00] group-hover:scale-110 transition" />
+                <BarChart3 className="size-3.5 text-brand-500 group-hover:scale-110 transition" />
                 <span className="hidden sm:inline">Analytics</span>
                 {showAnalyticsDeck ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
               </button>
@@ -1385,7 +1385,7 @@ export default function App() {
           {/* Executive Metric KPI Strip in Header */}
           <div
             className={`rounded-2xl ${
-              isDark ? 'bg-[#141210] border-white/10' : 'bg-[#DFD8CC] border-[#D0C6B8] shadow-2xs'
+              isDark ? 'bg-[#141210] border-white/10' : 'bg-[#DFD8CC] border-[#D0C6B8]'
             } border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs transition-colors`}
           >
             <div className="flex flex-wrap items-center gap-2 sm:gap-4 font-medium">
@@ -1395,10 +1395,10 @@ export default function App() {
                   setActiveTab('all');
                   setAppearedFilter('all');
                 }}
-                className="flex items-center gap-1.5 font-bold hover:text-[#FF6B00] transition cursor-pointer"
+                className="flex items-center gap-1.5 font-bold hover:text-brand-500 transition cursor-pointer"
                 title="Click to view all opportunities"
               >
-                <Briefcase className="size-3.5 text-[#FF6B00]" />
+                <Briefcase className="size-3.5 text-brand-500" />
                 <span>{stats.total} Opportunities</span>
               </button>
               <span className="opacity-30">|</span>
@@ -1420,7 +1420,7 @@ export default function App() {
                   setModeFilter('all');
                   setTypeFilter('all');
                 }}
-                className="flex items-center gap-1.5 text-[#5C554B] dark:text-zinc-400 hover:text-[#FF6B00] transition cursor-pointer group"
+                className="flex items-center gap-1.5 text-[#5C554B] dark:text-zinc-400 hover:text-brand-500 transition cursor-pointer group"
                 title="Click to view all jobs discovered today"
               >
                 <Sparkles className="size-3.5 text-orange-500 group-hover:scale-110 transition-transform" />
@@ -1436,7 +1436,7 @@ export default function App() {
                   setActiveTab('deadline_soon');
                   setAppearedFilter('all');
                 }}
-                className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 hover:text-[#FF6B00] transition cursor-pointer"
+                className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 hover:text-brand-500 transition cursor-pointer"
                 title="Click to view roles closing soon"
               >
                 <Hourglass className="size-3.5" />
@@ -1449,7 +1449,7 @@ export default function App() {
                   setActiveTab('deadline_passed');
                   setAppearedFilter('all');
                 }}
-                className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400 hover:text-[#FF6B00] transition cursor-pointer"
+                className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400 hover:text-brand-500 transition cursor-pointer"
                 title={`${stats.deadlinePassed} deadlines expired, ${stats.delistedCount} delisted early`}
               >
                 <CalendarX className="size-3.5" />
@@ -1462,7 +1462,7 @@ export default function App() {
                   setActiveTab('applied');
                   setAppearedFilter('all');
                 }}
-                className="flex items-center gap-1.5 text-[#FF6B00] font-semibold hover:underline transition cursor-pointer"
+                className="flex items-center gap-1.5 text-brand-500 font-semibold hover:underline transition cursor-pointer"
                 title="Click to view applied roles"
               >
                 <CheckCircle2 className="size-3.5" />
@@ -1473,7 +1473,7 @@ export default function App() {
                 type="button"
                 onClick={() => setHasEmailFilter((prev) => !prev)}
                 className={`flex items-center gap-1.5 ${
-                  hasEmailFilter ? 'text-[#FF6B00] font-bold' : 'text-sky-600 dark:text-sky-400'
+                  hasEmailFilter ? 'text-brand-500 font-bold' : 'text-sky-600 dark:text-sky-400'
                 } hover:underline transition cursor-pointer`}
                 title="Click to toggle HR email filter"
               >
@@ -1492,13 +1492,13 @@ export default function App() {
               {/* Card 1: Daily Job Dynamics (Appeared vs Disappeared) */}
               <div
                 className={`lg:col-span-8 rounded-[24px] ${
-                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
+                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-xs'
                 } border p-6 flex flex-col justify-between transition-colors`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2.5">
-                      <TrendingUp className="size-5 text-[#FF6B00]" />
+                      <TrendingUp className="size-5 text-brand-500" />
                       <h3 className={`text-base font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#141210]'}`}>
                         Daily Job Velocity: Appeared vs Disappeared
                       </h3>
@@ -1514,11 +1514,11 @@ export default function App() {
                       isDark ? 'bg-[#1F1C19] border-white/10 text-zinc-300' : 'bg-[#ECE5DA] border-[#D0C6B8] text-[#4A443B]'
                     }`}>
                       <span className="flex items-center gap-1.5 font-medium">
-                        <span className="size-2.5 rounded-full bg-emerald-500 shadow-sm shadow-emerald-500/50" />
+                        <span className="size-2.5 rounded-full bg-emerald-500 shadow-xs shadow-emerald-500/50" />
                         Appeared (+{stats.appearedTodayCount} today)
                       </span>
                       <span className="flex items-center gap-1.5 font-medium">
-                        <span className="size-2.5 rounded-full bg-rose-500 shadow-sm shadow-rose-500/50" />
+                        <span className="size-2.5 rounded-full bg-rose-500 shadow-xs shadow-rose-500/50" />
                         Disappeared (-{stats.disappearedTodayCount} today)
                       </span>
                     </div>
@@ -1539,7 +1539,7 @@ export default function App() {
                 {/* Vertical Pill Bar Chart (Interactive Daily Flux Timeline) */}
                 <div className="relative pt-6 pb-2">
                   <div
-                    className={`flex items-end justify-between gap-2 h-48 px-2 overflow-x-auto pb-2 border-b scrollbar-thin ${
+                    className={`flex items-end justify-between gap-2 h-48 px-2 overflow-x-auto pb-2 border-b ${
                       isDark ? 'border-white/10' : 'border-[#D9D0C3]'
                     }`}
                   >
@@ -1577,13 +1577,13 @@ export default function App() {
                           <div className="flex items-end gap-1 h-32 w-full justify-center">
                             {/* Appeared Bar */}
                             <div
-                              className="w-2.5 sm:w-3 rounded-t-full bg-gradient-to-t from-emerald-600 to-emerald-400 shadow-sm transition-all duration-300 group-hover:brightness-125"
+                              className="w-2.5 sm:w-3 rounded-t-full bg-linear-to-t from-emerald-600 to-emerald-400 shadow-xs transition-all duration-300 group-hover:brightness-125"
                               style={{ height: `${item.appeared > 0 ? item.appearedHeightPct : 0}%` }}
                               title={`+${item.appeared} appeared`}
                             />
                             {/* Disappeared Bar */}
                             <div
-                              className="w-2.5 sm:w-3 rounded-t-full bg-gradient-to-t from-rose-600 to-rose-400 shadow-sm transition-all duration-300 group-hover:brightness-125"
+                              className="w-2.5 sm:w-3 rounded-t-full bg-linear-to-t from-rose-600 to-rose-400 shadow-xs transition-all duration-300 group-hover:brightness-125"
                               style={{ height: `${item.disappeared > 0 ? item.disappearedHeightPct : 0}%` }}
                               title={`-${item.disappeared} disappeared`}
                             />
@@ -1593,7 +1593,7 @@ export default function App() {
                           <span
                             className={`text-[10px] font-medium tracking-tight whitespace-nowrap transition ${
                               isSelected
-                                ? 'text-[#FF6B00] font-bold'
+                                ? 'text-brand-500 font-bold'
                                 : item.isToday
                                 ? isDark
                                   ? 'text-white font-bold'
@@ -1641,7 +1641,7 @@ export default function App() {
               {/* Card 2: Posts Lifecycle & Realtime Cloud Sync */}
               <div
                 className={`lg:col-span-4 rounded-[24px] ${
-                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
+                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-xs'
                 } border p-6 flex flex-col justify-between transition-colors`}
               >
                 <div>
@@ -1681,7 +1681,7 @@ export default function App() {
                       Direct Portals
                     </span>
                     <div className="flex items-center justify-between mt-1">
-                      <span className="text-lg font-bold text-[#FF6B00]">{stats.withDirectApply}</span>
+                      <span className="text-lg font-bold text-brand-500">{stats.withDirectApply}</span>
                       <span className="text-[10px] text-orange-600 font-bold bg-orange-500/10 px-1.5 py-0.5 rounded-full">
                         Verified
                       </span>
@@ -1712,13 +1712,13 @@ export default function App() {
               {/* Card 3: Job Types & Work Modes */}
               <div
                 className={`rounded-[24px] ${
-                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
+                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-xs'
                 } border p-5 flex flex-col justify-between transition-colors`}
               >
                 <div>
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <Briefcase className="size-4 text-[#FF6B00]" />
+                      <Briefcase className="size-4 text-brand-500" />
                       <h4 className={`text-sm font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#141210]'}`}>
                         Job Types & Modes
                       </h4>
@@ -1764,7 +1764,7 @@ export default function App() {
                             <div className="flex items-center gap-1.5 font-mono">
                               <span>{count}</span>
                               <span className={`text-[10px] px-1 py-0.2 rounded-full ${
-                                isSelected ? 'bg-[#FF6B00] text-white' : isDark ? 'bg-white/10' : 'bg-[#D3CABB]'
+                                isSelected ? 'bg-brand-500 text-white' : isDark ? 'bg-white/10' : 'bg-[#D3CABB]'
                               }`}>
                                 {pct}%
                               </span>
@@ -1772,7 +1772,7 @@ export default function App() {
                           </div>
                           <div className={`w-full h-1 rounded-full overflow-hidden ${isDark ? 'bg-white/5' : 'bg-[#D8D0C3]'}`}>
                             <div
-                              className={`h-full rounded-full ${isSelected ? 'bg-[#FF6B00]' : isDark ? 'bg-zinc-600' : 'bg-stone-500'}`}
+                              className={`h-full rounded-full ${isSelected ? 'bg-brand-500' : isDark ? 'bg-zinc-600' : 'bg-stone-500'}`}
                               style={{ width: `${pct}%` }}
                             />
                           </div>
@@ -1796,7 +1796,7 @@ export default function App() {
                           onClick={() => setModeFilter(isSelected ? 'all' : mode)}
                           className={`p-1.5 rounded-lg border text-center transition cursor-pointer ${
                             isSelected
-                              ? 'bg-[#FF6B00] text-white border-[#FF6B00] font-bold'
+                              ? 'bg-brand-500 text-white border-brand-500 font-bold'
                               : isDark
                               ? 'bg-[#1F1C19] border-white/5 hover:border-white/20 text-zinc-300'
                               : 'bg-[#ECE5DA] border-[#D9D0C3] hover:border-stone-400 text-[#4A443B]'
@@ -1815,13 +1815,13 @@ export default function App() {
               {/* Card 4: Role Categories */}
               <div
                 className={`rounded-[24px] ${
-                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
+                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-xs'
                 } border p-5 flex flex-col justify-between transition-colors`}
               >
                 <div>
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <Layers className="size-4 text-[#FF6B00]" />
+                      <Layers className="size-4 text-brand-500" />
                       <h4 className={`text-sm font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#141210]'}`}>
                         Role Categories
                       </h4>
@@ -1862,7 +1862,7 @@ export default function App() {
                               <span
                                 className={`text-[10px] px-1.5 py-0.2 rounded-full ${
                                   isSelected
-                                    ? 'bg-[#FF6B00] text-white font-bold'
+                                    ? 'bg-brand-500 text-white font-bold'
                                     : isDark
                                     ? 'bg-white/10 text-zinc-300'
                                     : 'bg-[#D3CABB] text-[#141210]'
@@ -1874,7 +1874,7 @@ export default function App() {
                           </div>
                           <div className={`w-full h-1 rounded-full overflow-hidden ${isDark ? 'bg-white/5' : 'bg-[#D8D0C3]'}`}>
                             <div
-                              className={`h-full rounded-full ${isSelected ? 'bg-[#FF6B00]' : isDark ? 'bg-zinc-600' : 'bg-stone-500'}`}
+                              className={`h-full rounded-full ${isSelected ? 'bg-brand-500' : isDark ? 'bg-zinc-600' : 'bg-stone-500'}`}
                               style={{ width: `${pct}%` }}
                             />
                           </div>
@@ -1888,14 +1888,14 @@ export default function App() {
                   isDark ? 'border-white/5 text-zinc-400' : 'border-[#D9D0C3] text-[#5C554B]'
                 }`}>
                   <span>{stats.categoriesSorted.length} Categories</span>
-                  <span className="font-mono text-[#FF6B00] font-semibold">100% SOTA Verified</span>
+                  <span className="font-mono text-brand-500 font-semibold">100% SOTA Verified</span>
                 </div>
               </div>
 
               {/* Card 5: Experience Levels */}
               <div
                 className={`rounded-[24px] ${
-                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
+                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-xs'
                 } border p-5 flex flex-col justify-between transition-colors`}
               >
                 <div>
@@ -1964,7 +1964,7 @@ export default function App() {
               {/* Card 6: In-Demand Skills Leaderboard */}
               <div
                 className={`rounded-[24px] ${
-                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
+                  isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-xs'
                 } border p-5 flex flex-col justify-between transition-colors`}
               >
                 <div>
@@ -1994,7 +1994,7 @@ export default function App() {
                           onClick={() => setSelectedSkill(isSelected ? '' : skill)}
                           className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5 cursor-pointer ${
                             isSelected
-                              ? 'bg-[#FF6B00] text-white font-bold border-[#FF6B00] shadow-sm'
+                              ? 'bg-brand-500 text-white font-bold border-brand-500 shadow-xs'
                               : isDark
                               ? 'bg-[#1F1C19] border-white/10 text-zinc-300 hover:text-white'
                               : 'bg-[#ECE5DA] border-[#D0C6B8] text-[#4A443B] hover:text-[#141210] hover:bg-[#E2DDD1]'
@@ -2025,7 +2025,7 @@ export default function App() {
                   } flex items-center justify-between text-xs`}
                 >
                   <span>Filter: {selectedSkill ? `"${selectedSkill}"` : 'None'}</span>
-                  <span className="text-[#FF6B00] font-semibold">Realtime Verified</span>
+                  <span className="text-brand-500 font-semibold">Realtime Verified</span>
                 </div>
               </div>
             </div>
@@ -2035,7 +2035,7 @@ export default function App() {
         {/* Filter & Control Bar */}
         <div
           className={`rounded-[22px] ${
-            isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
+            isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-xs'
           } border p-3.5 shadow-xl space-y-3 transition-colors`}
         >
           <div className="flex flex-col lg:flex-row items-center justify-between gap-3">
@@ -2051,7 +2051,7 @@ export default function App() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search title, skills, email, company, salary..."
-                className={`w-full pl-11 pr-10 py-2 rounded-full border text-xs focus:outline-none focus:border-[#FF6B00] transition ${
+                className={`w-full pl-11 pr-10 py-2 rounded-full border text-xs focus:outline-hidden focus:border-brand-500 transition ${
                   isDark
                     ? 'bg-[#1F1C19] border-white/10 text-white placeholder-zinc-500'
                     : 'bg-[#EBE5DB] border-[#D5CCC0] text-[#141210] placeholder-[#787064] focus:bg-white'
@@ -2078,22 +2078,22 @@ export default function App() {
                 }`}
                 title="Set custom number of days to consider a role 'New'"
               >
-                <Sparkles className="size-3 text-[#FF6B00]" />
+                <Sparkles className="size-3 text-brand-500" />
                 <span className="text-[11px]">New if ≤</span>
                 <div className="flex items-center gap-1 font-mono">
                   <button
                     onClick={() => updateNewWithinDays(newWithinDays - 1)}
-                    className={`size-4.5 rounded flex items-center justify-center font-bold text-xs ${
+                    className={` rounded flex items-center justify-center font-bold text-xs ${
                       isDark ? 'hover:bg-white/10' : 'hover:bg-[#D5CCC0]'
                     }`}
                     title="Decrease days"
                   >
                     -
                   </button>
-                  <span className="w-5 text-center font-bold text-[#FF6B00]">{newWithinDays}</span>
+                  <span className="w-5 text-center font-bold text-brand-500">{newWithinDays}</span>
                   <button
                     onClick={() => updateNewWithinDays(newWithinDays + 1)}
-                    className={`size-4.5 rounded flex items-center justify-center font-bold text-xs ${
+                    className={` rounded flex items-center justify-center font-bold text-xs ${
                       isDark ? 'hover:bg-white/10' : 'hover:bg-[#D5CCC0]'
                     }`}
                     title="Increase days"
@@ -2120,9 +2120,9 @@ export default function App() {
                     }
                   }
                 }}
-                className={`px-3 py-1.5 rounded-full border text-xs font-semibold focus:outline-none focus:border-[#FF6B00] transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-full border text-xs font-semibold focus:outline-hidden focus:border-brand-500 transition cursor-pointer ${
                   appearedFilter !== 'all'
-                    ? 'border-[#FF6B00] text-[#D95300] bg-orange-500/10'
+                    ? 'border-brand-500 text-[#D95300] bg-orange-500/10'
                     : isDark
                     ? 'bg-[#1F1C19] border-white/10 text-white'
                     : 'bg-[#EBE5DB] border-[#D5CCC0] text-[#141210]'
@@ -2151,9 +2151,9 @@ export default function App() {
                 <select
                   value={deadlinePreset}
                   onChange={(e) => handleDeadlinePresetChange(e.target.value)}
-                  className={`px-3 py-1.5 rounded-full border text-xs font-semibold focus:outline-none focus:border-[#FF6B00] transition cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-full border text-xs font-semibold focus:outline-hidden focus:border-brand-500 transition cursor-pointer ${
                     deadlineStartDate || deadlineEndDate
-                      ? 'border-[#FF6B00] text-[#D95300] bg-orange-500/10'
+                      ? 'border-brand-500 text-[#D95300] bg-orange-500/10'
                       : isDark
                       ? 'bg-[#1F1C19] border-white/10 text-white'
                       : 'bg-[#EBE5DB] border-[#D5CCC0] text-[#141210]'
@@ -2175,20 +2175,20 @@ export default function App() {
                 <div
                   className={`flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs transition ${
                     deadlineStartDate || deadlineEndDate
-                      ? 'border-[#FF6B00] bg-orange-500/10 text-[#D95300]'
+                      ? 'border-brand-500 bg-orange-500/10 text-[#D95300]'
                       : isDark
                       ? 'bg-[#1F1C19] border-white/10 text-zinc-300'
                       : 'bg-[#EBE5DB] border-[#D5CCC0] text-[#141210]'
                   }`}
                   title="Custom deadline range: select Start Date and/or End Date"
                 >
-                  <Calendar className={`size-3.5 ${deadlineStartDate || deadlineEndDate ? 'text-[#FF6B00]' : 'opacity-60'}`} />
+                  <Calendar className={`size-3.5 ${deadlineStartDate || deadlineEndDate ? 'text-brand-500' : 'opacity-60'}`} />
                   <span className={`text-[10px] uppercase font-bold ${isDark ? 'text-zinc-400' : 'text-stone-500'}`}>From</span>
                   <input
                     type="date"
                     value={deadlineStartDate}
                     onChange={(e) => handleCustomDeadlineChange('start', e.target.value)}
-                    className={`bg-transparent text-xs font-mono focus:outline-none cursor-pointer ${
+                    className={`bg-transparent text-xs font-mono focus:outline-hidden cursor-pointer ${
                       isDark ? 'text-white' : 'text-[#141210]'
                     }`}
                     title="Deadline range start date"
@@ -2199,7 +2199,7 @@ export default function App() {
                     type="date"
                     value={deadlineEndDate}
                     onChange={(e) => handleCustomDeadlineChange('end', e.target.value)}
-                    className={`bg-transparent text-xs font-mono focus:outline-none cursor-pointer ${
+                    className={`bg-transparent text-xs font-mono focus:outline-hidden cursor-pointer ${
                       isDark ? 'text-white' : 'text-[#141210]'
                     }`}
                     title="Deadline range end date"
@@ -2221,7 +2221,7 @@ export default function App() {
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className={`px-3 py-1.5 rounded-full border text-xs font-medium focus:outline-none focus:border-[#FF6B00] transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-full border text-xs font-medium focus:outline-hidden focus:border-brand-500 transition cursor-pointer ${
                   isDark ? 'bg-[#1F1C19] border-white/10 text-white' : 'bg-[#EBE5DB] border-[#D5CCC0] text-[#141210]'
                 }`}
               >
@@ -2235,7 +2235,7 @@ export default function App() {
               <select
                 value={experienceFilter}
                 onChange={(e) => setExperienceFilter(e.target.value)}
-                className={`px-3 py-1.5 rounded-full border text-xs font-medium focus:outline-none focus:border-[#FF6B00] transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-full border text-xs font-medium focus:outline-hidden focus:border-brand-500 transition cursor-pointer ${
                   isDark ? 'bg-[#1F1C19] border-white/10 text-white' : 'bg-[#EBE5DB] border-[#D5CCC0] text-[#141210]'
                 }`}
               >
@@ -2249,7 +2249,7 @@ export default function App() {
               <select
                 value={modeFilter}
                 onChange={(e) => setModeFilter(e.target.value)}
-                className={`px-3 py-1.5 rounded-full border text-xs font-medium focus:outline-none focus:border-[#FF6B00] transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-full border text-xs font-medium focus:outline-hidden focus:border-brand-500 transition cursor-pointer ${
                   isDark ? 'bg-[#1F1C19] border-white/10 text-white' : 'bg-[#EBE5DB] border-[#D5CCC0] text-[#141210]'
                 }`}
               >
@@ -2269,7 +2269,7 @@ export default function App() {
                   isDark ? 'text-zinc-400' : 'text-[#787064]'
                 } flex items-center gap-1`}
               >
-                <Filter className="size-3 text-[#FF6B00]" /> Quick Toggles:
+                <Filter className="size-3 text-brand-500" /> Quick Toggles:
               </span>
 
               {/* Hide Applied Toggle Button */}
@@ -2284,7 +2284,7 @@ export default function App() {
                 }}
                 className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
                   hideApplied
-                    ? 'bg-[#FF6B00] text-white border-[#FF6B00] shadow-xs'
+                    ? 'bg-brand-500 text-white border-brand-500'
                     : isDark
                     ? 'bg-[#1F1C19] text-zinc-300 border-white/10 hover:text-white'
                     : 'bg-[#EBE5DB] text-[#4A443B] border-[#D5CCC0] hover:text-[#141210]'
@@ -2307,7 +2307,7 @@ export default function App() {
                 }}
                 className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
                   onlyApplied
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs ring-2 ring-emerald-500/20'
+                    ? 'bg-emerald-600 text-white border-emerald-600 ring-2 ring-emerald-500/20'
                     : isDark
                     ? 'bg-[#1F1C19] text-zinc-300 border-white/10 hover:text-white'
                     : 'bg-[#EBE5DB] text-[#4A443B] border-[#D5CCC0] hover:text-[#141210]'
@@ -2330,7 +2330,7 @@ export default function App() {
                 }}
                 className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
                   hidePassed
-                    ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                    ? 'bg-rose-600 text-white border-rose-600'
                     : isDark
                     ? 'bg-[#1F1C19] text-zinc-300 border-white/10 hover:text-white'
                     : 'bg-[#EBE5DB] text-[#4A443B] border-[#D5CCC0] hover:text-[#141210]'
@@ -2353,7 +2353,7 @@ export default function App() {
                 }}
                 className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
                   onlyPassed
-                    ? 'bg-rose-700 text-white border-rose-700 shadow-xs ring-2 ring-rose-500/20'
+                    ? 'bg-rose-700 text-white border-rose-700 ring-2 ring-rose-500/20'
                     : isDark
                     ? 'bg-[#1F1C19] text-zinc-300 border-white/10 hover:text-white'
                     : 'bg-[#EBE5DB] text-[#4A443B] border-[#D5CCC0] hover:text-[#141210]'
@@ -2370,7 +2370,7 @@ export default function App() {
                 onClick={() => setHasEmailFilter((prev) => !prev)}
                 className={`px-3 py-1 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 ${
                   hasEmailFilter
-                    ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                    ? 'bg-sky-600 text-white border-sky-600'
                     : isDark
                     ? 'bg-[#1F1C19] text-zinc-300 border-white/10 hover:text-white'
                     : 'bg-[#EBE5DB] text-[#4A443B] border-[#D5CCC0] hover:text-[#141210]'
@@ -2526,7 +2526,7 @@ export default function App() {
         {/* Interactive Data Table with STRIPE COLOR FOR READABILITY & All-Column Sorting */}
         <section
           className={`rounded-[24px] ${
-            isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-sm'
+            isDark ? 'bg-[#161412] border-white/10' : 'bg-[#F5EFE6] border-[#D9D0C3] shadow-xs'
           } border overflow-hidden shadow-2xl transition-colors`}
         >
           {/* Table Header Controls */}
@@ -2549,7 +2549,7 @@ export default function App() {
             </div>
             <div className={`flex items-center gap-4 text-xs ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'}`}>
               <span className="flex items-center gap-1.5 font-medium">
-                <span className="size-2 rounded-full bg-[#FF6B00]" /> Striped rows · Colorized company badges · 2x Hover Zoom · Saved in Local Cache
+                <span className="size-2 rounded-full bg-brand-500" /> Striped rows · Colorized company badges · 2x Hover Zoom · Saved in Local Cache
               </span>
             </div>
           </div>
@@ -2562,7 +2562,7 @@ export default function App() {
               }`}
             >
               <div className="flex items-center gap-2">
-                <Sparkles className="size-3.5 text-[#FF6B00] shrink-0" />
+                <Sparkles className="size-3.5 text-brand-500 shrink-0" />
                 <span className="font-semibold">
                   Showing {filteredJobs.length} of {stats.appearedTodayCount} roles discovered today
                 </span>
@@ -2584,7 +2584,7 @@ export default function App() {
                     setModeFilter('all');
                     setTypeFilter('all');
                   }}
-                  className="font-bold text-[#FF6B00] hover:underline cursor-pointer text-xs"
+                  className="font-bold text-brand-500 hover:underline cursor-pointer text-xs"
                 >
                   Clear other filters to show all {stats.appearedTodayCount}
                 </button>
@@ -2638,7 +2638,7 @@ export default function App() {
                       setHidePassed(false);
                       setOnlyPassed(false);
                     }}
-                    className="px-4 py-2 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                    className="px-4 py-2 rounded-full bg-brand-500 hover:bg-[#E55F00] text-white text-xs font-bold shadow-xs transition cursor-pointer"
                   >
                     View All {stats.appearedTodayCount} Roles Discovered Today
                   </button>
@@ -2649,7 +2649,7 @@ export default function App() {
                       setActiveTab('new_roles');
                       setAppearedFilter('all');
                     }}
-                    className="px-4 py-2 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                    className="px-4 py-2 rounded-full bg-brand-500 hover:bg-[#E55F00] text-white text-xs font-bold shadow-xs transition cursor-pointer"
                   >
                     View Roles ≤1 day ({stats.newRolesCount})
                   </button>
@@ -2710,8 +2710,8 @@ export default function App() {
                         className={`min-h-[82px] transition-colors group relative ${
                           job.applied
                             ? isDark
-                              ? 'bg-orange-500/[0.12] hover:bg-orange-500/20 border-l-4 border-l-[#FF6B00]'
-                              : 'bg-orange-500/10 hover:bg-orange-500/15 border-l-4 border-l-[#FF6B00]'
+                              ? 'bg-orange-500/12 hover:bg-orange-500/20 border-l-4 border-l-brand-500'
+                              : 'bg-orange-500/10 hover:bg-orange-500/15 border-l-4 border-l-brand-500'
                             : isStriped
                             ? isDark
                               ? 'bg-[#181613] hover:bg-[#23201B]'
@@ -2737,10 +2737,10 @@ export default function App() {
                               title={job.applied ? 'Mark as Unapplied' : 'Mark as Applied'}
                             >
                               {job.applied ? (
-                                <CheckSquare className="size-4.5 text-[#FF6B00]" />
+                                <CheckSquare className=" text-brand-500" />
                               ) : (
                                 <Square
-                                  className={`size-4.5 ${
+                                  className={` ${
                                     isDark ? 'text-zinc-600 group-hover:text-zinc-400' : 'text-stone-400 group-hover:text-[#141210]'
                                   } transition`}
                                 />
@@ -2758,8 +2758,8 @@ export default function App() {
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 onClick={() => handleOpenJd(job)}
-                                className={`text-left font-semibold text-xs leading-snug break-words ${
-                                  isDark ? 'text-white hover:text-[#FF6B00]' : 'text-[#141210] hover:text-[#FF6B00]'
+                                className={`text-left font-semibold text-xs leading-snug wrap-break-word ${
+                                  isDark ? 'text-white hover:text-brand-500' : 'text-[#141210] hover:text-brand-500'
                                 } transition`}
                                 title={job.title}
                               >
@@ -2769,7 +2769,7 @@ export default function App() {
                                 <span
                                   className={`px-1.5 py-0.2 rounded-full text-[8px] font-bold border shrink-0 ${
                                     job.isAppearedToday || job.daysOld === 0
-                                      ? 'bg-orange-500/20 text-[#D95300] dark:text-orange-300 border-orange-500/40 shadow-2xs font-mono'
+                                      ? 'bg-orange-500/20 text-[#D95300] dark:text-orange-300 border-orange-500/40 font-mono'
                                       : 'bg-orange-500/15 text-[#D95300] dark:text-orange-400 border-orange-500/25 font-mono'
                                   }`}
                                   title={`Discovered ${job.isAppearedToday || job.daysOld === 0 ? 'today' : `${job.daysOld} day(s) ago`}${job.appearedDateIso ? ` (${job.appearedDateIso})` : ''}`}
@@ -2810,7 +2810,7 @@ export default function App() {
                             <div className="flex flex-col gap-1 overflow-visible">
                               <button
                                 onClick={() => setSearchQuery(job.company)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold transition-all duration-200 text-left cursor-pointer group/comp hover:scale-[1.03] shadow-2xs ${companyTheme.badge}`}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold transition-all duration-200 text-left cursor-pointer group/comp hover:scale-[1.03] ${companyTheme.badge}`}
                                 title={`Filter all jobs from ${job.company}`}
                               >
                                 <span className={`size-1.5 rounded-full shrink-0 ${companyTheme.dot}`} />
@@ -2847,7 +2847,7 @@ export default function App() {
                                   onClick={() => setSelectedSkill(isSelected ? '' : s)}
                                   className={`px-2 py-0.5 rounded text-[9.5px] font-medium transition shrink-0 ${
                                     isSelected
-                                      ? 'bg-[#FF6B00] text-white font-bold shadow-xs'
+                                      ? 'bg-brand-500 text-white font-bold'
                                       : isDark
                                       ? 'bg-white/5 hover:bg-white/15 text-zinc-300 border border-white/5 hover:border-white/20'
                                       : 'bg-[#ECE5DA] hover:bg-[#E2DDD1] text-[#4A443B] border border-[#D5CCC0] hover:border-stone-400'
@@ -2946,7 +2946,7 @@ export default function App() {
                                 title={`Copy ${job.email}`}
                               >
                                 {copiedEmail === job.email ? (
-                                  <Check className="size-2.5 text-[#FF6B00]" />
+                                  <Check className="size-2.5 text-brand-500" />
                                 ) : (
                                   <Copy className="size-2.5 opacity-70" />
                                 )}
@@ -3006,7 +3006,7 @@ export default function App() {
                                     e.stopPropagation();
                                     markAsApplied(job.live_url);
                                   }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-500 text-white transition text-[10px] font-bold shadow-xs shadow-sky-500/20 active:scale-95"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-500 text-white transition text-[10px] font-bold shadow-sky-500/20 active:scale-95"
                                   title={`Send application email to: ${job.email || job.direct_apply_url.replace('mailto:', '')} (Auto-marks as Applied)`}
                                 >
                                   <Mail className="size-2.5 text-white" />
@@ -3022,7 +3022,7 @@ export default function App() {
                                     e.stopPropagation();
                                     markAsApplied(job.live_url);
                                   }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white transition text-[10px] font-bold shadow-xs shadow-orange-500/20 active:scale-95"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-500 hover:bg-[#E55F00] text-white transition text-[10px] font-bold shadow-orange-500/20 active:scale-95"
                                   title={`Direct application link: ${job.direct_apply_url} (Auto-marks as Applied)`}
                                 >
                                   Direct Apply
@@ -3036,7 +3036,7 @@ export default function App() {
                                     e.stopPropagation();
                                     markAsApplied(job.live_url);
                                   }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-500 text-white transition text-[10px] font-bold shadow-xs shadow-sky-500/20 active:scale-95"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-500 text-white transition text-[10px] font-bold shadow-sky-500/20 active:scale-95"
                                   title={`Email application to ${job.email} (Auto-marks as Applied)`}
                                 >
                                   <Mail className="size-2.5 text-white" />
@@ -3053,7 +3053,7 @@ export default function App() {
                                       e.stopPropagation();
                                       markAsApplied(job.live_url);
                                     }}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FF6B00] hover:bg-[#E55F00] text-white transition text-[10px] font-bold shadow-xs shadow-orange-500/20 active:scale-95"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-500 hover:bg-[#E55F00] text-white transition text-[10px] font-bold shadow-orange-500/20 active:scale-95"
                                     title="Open the original posting to apply"
                                   >
                                     Apply
@@ -3087,7 +3087,7 @@ export default function App() {
                                 }`}
                                 title="Read targeted English JD (Cached locally)"
                               >
-                                <FileText className="size-2.5 text-[#FF6B00]" />
+                                <FileText className="size-2.5 text-brand-500" />
                                 JD
                               </button>
 
@@ -3101,7 +3101,7 @@ export default function App() {
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium border transition ${
                                   isDark
                                     ? 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border-sky-500/20'
-                                    : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200 shadow-2xs'
+                                    : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200'
                                 }`}
                                 title={`Direct email to: ${job.email}`}
                               >
@@ -3117,12 +3117,12 @@ export default function App() {
                                 rel="noreferrer"
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-medium border transition ${
                                   isDark
-                                    ? 'bg-[#1C1A17] hover:bg-[#26231F] text-zinc-300 hover:text-white border-white/10 hover:border-[#FF6B00]/40'
-                                    : 'bg-[#ECE5DA] hover:bg-[#E2DDD1] text-[#4A443B] hover:text-[#141210] border-[#D5CCC0] hover:border-[#FF6B00]/50 shadow-2xs'
+                                    ? 'bg-[#1C1A17] hover:bg-[#26231F] text-zinc-300 hover:text-white border-white/10 hover:border-brand-500/40'
+                                    : 'bg-[#ECE5DA] hover:bg-[#E2DDD1] text-[#4A443B] hover:text-[#141210] border-[#D5CCC0] hover:border-brand-500/50'
                                 }`}
                                 title={`Auto-search online for: "${job.title} ${job.company}"`}
                               >
-                                <Search className="size-2 text-[#FF6B00]" />
+                                <Search className="size-2 text-brand-500" />
                                 <span>Auto Search</span>
                               </a>
                             ) : null}
@@ -3270,10 +3270,10 @@ export default function App() {
                   }}
                   className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
                     selectedJd.applied
-                      ? 'bg-[#FF6B00] text-white shadow-lg shadow-orange-500/20 font-bold'
+                      ? 'bg-brand-500 text-white shadow-lg shadow-orange-500/20 font-bold'
                       : isDark
                       ? 'bg-white/10 hover:bg-white/15 text-white border border-white/10'
-                      : 'bg-white hover:bg-[#ECE5DA] text-[#141210] border border-[#D0C6B8] shadow-2xs'
+                      : 'bg-white hover:bg-[#ECE5DA] text-[#141210] border border-[#D0C6B8]'
                   }`}
                 >
                   {selectedJd.applied ? <CheckSquare className="size-4" /> : <Square className="size-4" />}
@@ -3301,7 +3301,7 @@ export default function App() {
                   }`}
                   title="Copy English JD text"
                 >
-                  {copiedJd ? <Check className="size-3.5 text-[#FF6B00]" /> : <Copy className="size-3.5" />}
+                  {copiedJd ? <Check className="size-3.5 text-brand-500" /> : <Copy className="size-3.5" />}
                   {copiedJd ? 'Copied' : 'Copy JD'}
                 </button>
 
@@ -3328,7 +3328,7 @@ export default function App() {
                       e.stopPropagation();
                       markAsApplied(selectedJd.live_url);
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF6B00] text-white hover:bg-[#E55F00] transition shadow-md shadow-orange-500/20 active:scale-95"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-brand-500 text-white hover:bg-[#E55F00] transition shadow-md shadow-orange-500/20 active:scale-95"
                     title="Open direct apply and mark role as Applied"
                   >
                     Direct Apply
@@ -3357,7 +3357,7 @@ export default function App() {
                         e.stopPropagation();
                         markAsApplied(selectedJd.live_url);
                       }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF6B00] text-white hover:bg-[#E55F00] transition shadow-md shadow-orange-500/20 active:scale-95"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-brand-500 text-white hover:bg-[#E55F00] transition shadow-md shadow-orange-500/20 active:scale-95"
                       title="Open the original posting to apply"
                     >
                       Apply
@@ -3387,13 +3387,13 @@ export default function App() {
             <div
               className={`flex-1 overflow-y-auto p-6 font-mono text-xs leading-relaxed whitespace-pre-wrap ${
                 isDark
-                  ? 'text-zinc-200 selection:bg-[#FF6B00] selection:text-white'
+                  ? 'text-zinc-200 selection:bg-brand-500 selection:text-white'
                   : 'text-[#141210] bg-[#ECE5DA] selection:bg-orange-200 selection:text-[#141210]'
               }`}
             >
               {jdLoading ? (
                 <div className="py-24 text-center space-y-2">
-                  <RefreshCw className="size-6 text-[#FF6B00] animate-spin mx-auto" />
+                  <RefreshCw className="size-6 text-brand-500 animate-spin mx-auto" />
                   <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-[#5C554B]'}`}>
                     Loading targeted English JD...
                   </p>

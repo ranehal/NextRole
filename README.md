@@ -4,12 +4,12 @@
 [![CI](https://github.com/ranehal/NextRole/actions/workflows/ci.yml/badge.svg)](https://github.com/ranehal/NextRole/actions/workflows/ci.yml)
 [![Vercel Web Analytics](https://img.shields.io/badge/Analytics-Vercel_Web_Analytics-black?style=for-the-badge&logo=vercel)](https://vercel.com/docs/analytics)
 [![Supabase Database](https://img.shields.io/badge/Database-Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com)
-[![React 18](https://img.shields.io/badge/Frontend-React_18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
-[![Vite 6](https://img.shields.io/badge/Bundler-Vite_6-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev)
-[![Tailwind CSS](https://img.shields.io/badge/Styles-Tailwind_CSS_3.4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
+[![React 19](https://img.shields.io/badge/Frontend-React_19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
+[![Vite 8](https://img.shields.io/badge/Bundler-Vite_8-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev)
+[![Tailwind CSS](https://img.shields.io/badge/Styles-Tailwind_CSS_4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
 [![Security Hardened](https://img.shields.io/badge/Security-Cyberattack_Proof-blueviolet?style=for-the-badge&logo=shield)](vercel.json)
 
-A state-of-the-art Job Analytics and Application Tracking platform engineered for modern tech job portals and recruitment ecosystems. Features a local-first reactive UI built with **React 18 + Vite 6 + Tailwind CSS**, cloud persistence via **Supabase**, and production-ready, cyberattack-proof deployment on **Vercel** with **Vercel Web Analytics**.
+A state-of-the-art Job Analytics and Application Tracking platform engineered for modern tech job portals and recruitment ecosystems. Features a local-first reactive UI built with **React 19 + Vite 8 + Tailwind CSS**, cloud persistence via **Supabase**, and production-ready, cyberattack-proof deployment on **Vercel** with **Vercel Web Analytics**.
 
 **🔗 Live app:** https://rolenext.vercel.app
 
@@ -45,7 +45,7 @@ Following **YAGNI** principles, local-first performance, zero-signup cookie pers
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ NextRole Web Client (React 18 + Vite 6 + Tailwind CSS)                                          │
+│ NextRole Web Client (React 19 + Vite 8 + Tailwind CSS)                                          │
 │ • Private Browser Cache (localStorage): Checkboxes, Progress %, Settings, Filters                │
 │ • Offline CSV Sync Engine: Syncs offline CSV edits directly into browser cache                  │
 │ • Zebra Striped Rows & Colorised Company Badges · 8.4x GPU-Accelerated Logo Hover Zoom           │
@@ -72,7 +72,7 @@ Following **YAGNI** principles, local-first performance, zero-signup cookie pers
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| **Frontend UI** | React 18, Vite 6, Tailwind CSS | Ultra-fast dashboard, responsive data table, real-time search, filters, and JD slide-over drawer |
+| **Frontend UI** | React 19, Vite 8, Tailwind CSS | Ultra-fast dashboard, responsive data table, real-time search, filters, and JD slide-over drawer |
 | **Progress Cache** | `src/cache.js` (`localStorage`) | Isolated, per-browser application tracking, zero cookie bloat, zero auto-refreshes |
 | **Cloud Database** | [Supabase](https://supabase.com) PostgreSQL | Centralized public repository of job listings, taxonomies, and discovery timestamps |
 | **Offline CSV Sync** | PapaParse + Vite Watcher | Keeps public listings fresh; optional manual import of applied marks into cookies |
