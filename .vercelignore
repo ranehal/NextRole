@@ -15,3 +15,6 @@ jobs_backup_*.csv
 prompt.txt
 capture_showcase.py
 dist/
+
+# Promo trailer: large media, not part of the site
+trailer/

@@ -22,9 +22,11 @@ A state-of-the-art Job Analytics and Application Tracking platform engineered fo
 
 **🔗 Live app:** https://rolenext.vercel.app
 
+> **Sign-in:** the landing page is public; the board opens after signing in with Google. No user database: the profile lives in a signed, HttpOnly cookie.
+
 > **Privacy model:** the database stores **job listings only**. Your progress (which roles you applied to) is kept **only in your own browser's cookies** — compact hashed tokens, never uploaded, never shared across browsers.
 
-Following **YAGNI** principles, local-first performance, zero-signup cookie persistence, and **one-liner operational simplicity**.
+Following **YAGNI** principles, local-first performance, cookie-only progress, and **one-liner operational simplicity**.
 
 ---
 
@@ -89,6 +91,21 @@ Following **YAGNI** principles, local-first performance, zero-signup cookie pers
 
 ---
 
+## 🎬 Landing Page
+
+The site opens on a scroll-driven landing page (`src/landing/`) built with GSAP ScrollTrigger; the dashboard is one click away.
+
+- **`/` shows the landing page, `/#board` opens the dashboard directly.** Bookmark `/#board` to skip the landing page. Reloading on `#board` keeps you on the board at your saved scroll position.
+- Scrolling on past the footer lifts the page and reveals the board (`usePullToBoard.js`); let go early and it drops back.
+- The orange logo in the dashboard header returns to the landing page; the browser back button works both ways.
+- Job cards on the landing page are real listings. Clicking one opens the board with that job's description drawer; category tiles and tab links open the board already filtered.
+- It is a separate lazy-loaded chunk in its own fixed layer with its own scroll container, so it never touches the dashboard's state or saved scroll position, and `/#board` visits do not download it.
+- Sounds are synthesised with the Web Audio API (no audio files) and start after the first click or key press. The speaker icon in the landing nav mutes them; the choice is remembered.
+- Generic stock pictures used in place of a real logo are hidden on the landing page (the company's initials show instead). The list is `IGNORED_LOGO_FILES` in `src/landing/data.js`; it matches by file name.
+- `prefers-reduced-motion` is respected: the intro, marquees and falling chips are skipped or shown settled.
+
+---
+
 ## 🚀 Quick Start (Local Development)
 
 ### 1. Install Dependencies
@@ -120,6 +137,8 @@ The single live deployment is **https://rolenext.vercel.app**, configured by [`v
 1. Set the server-side environment variables in Vercel → Project → Settings → Environment Variables (Production):
    - `SUPABASE_URL` — `https://<project-ref>.supabase.co`
    - `SUPABASE_SECRET_KEY` — a Supabase **secret** key (never commit it; `api/jobs.js` reads it from env only)
+   - `GOOGLE_CLIENT_ID` — the OAuth **web client** ID from Google Cloud. Every origin that shows the sign-in button must be listed under its *Authorized JavaScript origins* (currently the live site and `http://localhost:5173`).
+   - `AUTH_SECRET` — a long random string that signs the session cookie. Changing it signs everyone out.
 2. Deploy to production:
    ```bash
    vercel --prod
@@ -136,13 +155,13 @@ The single live deployment is **https://rolenext.vercel.app**, configured by [`v
 NextRole adheres to rigorous web application security and user privacy standards:
 
 1. **HTTP Security Headers (`vercel.json`)**:
-   - **Content-Security-Policy (CSP)**: Locks script, font, image, and connect sources to trusted endpoints (`self`, Supabase, Ostad CDN, Google Fonts, and Google Search).
+   - **Content-Security-Policy (CSP)**: Locks script, font, image, and connect sources to trusted endpoints (`self`, Supabase, Ostad CDN, Google Fonts, Google Sign-In, and Google Search).
    - **X-Frame-Options (`DENY`)**: Eliminates clickjacking risks.
    - **X-Content-Type-Options (`nosniff`)**: Prevents MIME-type confusion attacks.
    - **Referrer-Policy (`strict-origin-when-cross-origin`)**: Protects user browsing context on external links.
    - **Permissions-Policy**: Disables camera, microphone, geolocation, and payment APIs for total user privacy.
    - **Strict-Transport-Security (`HSTS`)**: Enforces HTTPS connections with subdomains included.
-   - **Cross-Origin-Opener-Policy (`same-origin`)**: Protects against Spectre and cross-origin side-channel leaks.
+   - **Cross-Origin-Opener-Policy (`same-origin-allow-popups`)**: Isolates the page from other sites' windows while letting Google's sign-in popup report back.
 
 ---
 

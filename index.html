@@ -9,9 +9,66 @@
     <title>NextRole · SOTA Job Analytics & Tracker</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Hind+Siliguri:wght@600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..900&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Hind+Siliguri:wght@600&display=swap" rel="stylesheet">
+    <script>
+      // Landing page or board? Decided before first paint so the right thing
+      // shows immediately. "/#board" opens the dashboard directly.
+      (function () {
+        try {
+          var root = document.documentElement;
+          if (location.hash !== '#board') root.classList.add('nl-boot');
+          var theme = (document.cookie.match(/(?:^|; )job_analytics_theme=([^;]*)/) || [])[1];
+          if (!theme) theme = (JSON.parse(localStorage.getItem('job_analytics_settings_v1') || '{}') || {}).theme;
+          if (theme === 'dark') root.classList.add('nl-boot-dark');
+          // Failsafe: never leave the preloader up if the landing page cannot load.
+          setTimeout(function () { root.classList.remove('nl-boot'); }, 9000);
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      /* While the landing page covers the screen, the window itself stays put. */
+      html.nl-open, html.nl-boot { overflow: hidden; }
+
+      #nl-preloader { display: none; }
+      .nl-boot #nl-preloader {
+        position: fixed; inset: 0; z-index: 2147483000;
+        display: grid; place-items: center;
+        background: #f5f5f7; color: #0e0e10;
+        font-family: 'Geist', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      .nl-boot-dark #nl-preloader { background: #0b0b0c; color: #f5f5f7; }
+      .nl-pre__brand { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 600; letter-spacing: -0.03em; }
+      .nl-pre__mark {
+        display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
+        background: linear-gradient(160deg, #ff9a4d, #ff6b00); color: #fff;
+        animation: nl-pre-pulse 1.4s ease-in-out infinite;
+      }
+      .nl-pre__mark svg { width: 20px; height: 20px; }
+      .nl-pre__count {
+        position: absolute; left: clamp(20px, 5vw, 72px); bottom: clamp(20px, 5vh, 56px);
+        font-size: clamp(64px, 12vw, 168px); font-weight: 500; letter-spacing: -0.06em; line-height: 0.85;
+        font-variant-numeric: tabular-nums;
+      }
+      .nl-pre__note {
+        position: absolute; right: clamp(20px, 5vw, 72px); bottom: clamp(24px, 5vh, 60px);
+        font-size: 11px; font-weight: 600; letter-spacing: 0.24em; text-transform: uppercase; opacity: 0.55;
+      }
+      .nl-pre__bar { position: absolute; inset: auto 0 0 0; height: 3px; background: #ff6b00; transform: scaleX(0); transform-origin: left; }
+      @keyframes nl-pre-pulse { 50% { transform: scale(0.92); opacity: 0.75; } }
+    </style>
   </head>
   <body class="antialiased selection:bg-emerald-500 selection:text-black min-h-screen">
+    <div id="nl-preloader" aria-hidden="true">
+      <div class="nl-pre__brand" data-nl-pre>
+        <span class="nl-pre__mark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+        </span>
+        NextRole
+      </div>
+      <div class="nl-pre__count" data-nl-pre data-nl-count>000</div>
+      <div class="nl-pre__note" data-nl-pre>Fetching live roles</div>
+      <div class="nl-pre__bar" data-nl-bar></div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

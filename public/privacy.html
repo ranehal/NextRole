@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="What NextRole does with your Google sign-in and your job progress." />
+    <title>Privacy · NextRole</title>
+    <style>
+      :root { color-scheme: light dark; --bg: #f5f5f7; --ink: #0e0e10; --ink-2: #5f5f64; --link: #b84a00; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #0b0b0c; --ink: #f5f5f7; --ink-2: #a1a1a6; --link: #ff9a4d; } }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 'Geist', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+      main { max-width: 640px; margin: 0 auto; padding: 64px 20px; }
+      h1 { margin: 24px 0 4px; font-size: 40px; font-weight: 500; line-height: 1.1; letter-spacing: -0.045em; }
+      h2 { margin: 40px 0 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+      p { margin: 0 0 12px; }
+      .date { color: var(--ink-2); }
+      a { color: var(--link); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a href="/">Back to NextRole</a>
+      <h1>Privacy</h1>
+      <p class="date">Last updated 22 December 2026</p>
+
+      <h2>Google sign-in</h2>
+      <p>You sign in with Google to open the job board. Google shares your name, email address, profile photo and Google account ID with NextRole. NextRole asks for nothing else and cannot read your Gmail, Drive or contacts.</p>
+      <p>NextRole uses these details only to let you in and to show which account is signed in. They are kept in a signed cookie in your browser for up to 30 days, along with a copy in that browser's local storage. They are not saved in a database, sold, or used for advertising.</p>
+
+      <h2>Your job progress</h2>
+      <p>The roles you mark as applied are stored in cookies in your browser, and your filters and settings in its local storage. NextRole does not save them on a server or link them to your Google account. Browsers send cookies along with each request to the site, but NextRole does not read these ones on the server.</p>
+
+      <h2>Services NextRole relies on</h2>
+      <p>Vercel hosts the site and counts page views without cookies. Supabase stores the job listings. Google provides sign-in and fonts. Company logos load from the sites that host them. Like any website, these services see your IP address when your browser contacts them.</p>
+
+      <h2>Removing your data</h2>
+      <p>Signing out deletes the sign-in cookie and the saved profile. Clearing this site's data in your browser removes everything else. You can also remove NextRole's access in your <a href="https://myaccount.google.com/connections">Google account settings</a>.</p>
+
+      <h2>Questions</h2>
+      <p>Open an issue on <a href="https://github.com/ranehal/NextRole/issues">GitHub</a>, or use the contact address shown on Google's sign-in screen.</p>
+    </main>
+  </body>
+</html>

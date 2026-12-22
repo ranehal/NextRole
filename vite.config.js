@@ -108,10 +108,10 @@ export default defineConfig({
           next();
         });
 
-        // Supabase proxy /api/jobs middleware (server-only env from .env / .env.local)
-        Object.assign(process.env, loadEnv(server.config.mode, __dirname, 'SUPABASE_'));
-        server.middlewares.use('/api/jobs', async (req, res) => {
-          const apiHandler = (await import('./api/jobs.js')).default;
+        // Runs the Vercel functions locally (server-only env from .env / .env.local)
+        Object.assign(process.env, loadEnv(server.config.mode, __dirname, ['SUPABASE_', 'GOOGLE_', 'AUTH_']));
+        const serveFunction = (load) => async (req, res) => {
+          const apiHandler = (await load()).default;
           let body = '';
           req.on('data', (chunk) => {
             body += chunk;
@@ -134,7 +134,9 @@ export default defineConfig({
               res.end(JSON.stringify({ error: e.message }));
             }
           });
-        });
+        };
+        server.middlewares.use('/api/jobs', serveFunction(() => import('./api/jobs.js')));
+        server.middlewares.use('/api/auth', serveFunction(() => import('./api/auth.js')));
       }
     }
   ],

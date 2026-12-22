@@ -29,3 +29,6 @@ Thumbs.db
 
 .vercel
 logs/
+
+# Promo trailer project (HyperFrames source, captures and renders)
+trailer/
