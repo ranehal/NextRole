@@ -9,6 +9,15 @@
 [![Tailwind CSS](https://img.shields.io/badge/Styles-Tailwind_CSS_4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
 [![Security Hardened](https://img.shields.io/badge/Security-Cyberattack_Proof-blueviolet?style=for-the-badge&logo=shield)](vercel.json)
 
+<a href="https://ranehal.vercel.app/showcase/nextrole-trailer.mp4">
+  <img src="showcase/nextrole-trailer.gif" width="100%" alt="NextRole launch trailer: the landing page opens, a search narrows the board, a role's description opens, and the role is ticked off.">
+</a>
+
+<p align="center">
+  <b><a href="https://ranehal.vercel.app/showcase/nextrole-trailer.mp4">▶ Watch the 33-second launch trailer with sound</a></b>
+  &nbsp;·&nbsp; <a href="showcase/nextrole-trailer.mp4">video file in this repo</a>
+</p>
+
 A state-of-the-art Job Analytics and Application Tracking platform engineered for modern tech job portals and recruitment ecosystems. Features a local-first reactive UI built with **React 19 + Vite 8 + Tailwind CSS**, cloud persistence via **Supabase**, and production-ready, cyberattack-proof deployment on **Vercel** with **Vercel Web Analytics**.
 
 **🔗 Live app:** https://rolenext.vercel.app
